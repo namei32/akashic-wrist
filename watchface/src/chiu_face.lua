@@ -39,56 +39,25 @@ local BRIDGE_PATHS = {
     "/data/data/com.akashic.wrist/files/sprite_state.json",
 }
 
-local actMod = nil
-local actKeysStr = "none"
+local vibMod = nil
 pcall(function()
-    local ok, m = pcall(require, "activity")
+    local ok, m = pcall(require, "vibrator")
     if ok and m ~= nil then
-        actMod = m
-        if type(m) == "table" then
-            local ks = {}
-            for k, v in pairs(m) do
-                ks[#ks + 1] = tostring(k) .. ":" .. type(v):sub(1, 1)
-            end
-            table.sort(ks)
-            actKeysStr = (#ks > 0) and table.concat(ks, ",") or "empty_tbl"
-        else
-            actKeysStr = type(m)
-        end
+        vibMod = m
     end
 end)
 
-local function tryLaunchQuickApp()
-    if not actMod then return false, "no_act" end
-    local pkg = "com.akashic.wrist"
-    local uri = "hap://app/" .. pkg
-    local candidates = {
-        { "startQuickApp", pkg },
-        { "launchQuickApp", pkg },
-        { "openQuickApp", pkg },
-        { "startApp", pkg },
-        { "launchApp", pkg },
-        { "openApp", pkg },
-        { "startActivity", pkg },
-        { "startActivity", uri },
-        { "start", pkg },
-        { "start", uri },
-        { "open", pkg },
-        { "launch", pkg },
-    }
-    if type(actMod) == "table" then
-        for _, item in ipairs(candidates) do
-            local fn = actMod[item[1]]
-            if type(fn) == "function" then
-                local ok, r = pcall(fn, item[2])
-                if ok then return true, item[1] .. "(" .. tostring(r) .. ")" end
+local function vibrateTap()
+    if not vibMod then return end
+    pcall(function()
+        if type(vibMod.start) == "function" then
+            -- Try Xiaomi Vela short vibration signature safely
+            local ok = pcall(vibMod.start, { mode = "short" })
+            if not ok then
+                pcall(vibMod.start, 1)
             end
         end
-    elseif type(actMod) == "function" then
-        local ok, r = pcall(actMod, pkg)
-        if ok then return true, "call(" .. tostring(r) .. ")" end
-    end
-    return false, actKeysStr
+    end)
 end
 
 local function readSpriteJson()
@@ -334,12 +303,14 @@ local function buildWatchface()
 
     -- Top-left card: manual refresh JSON
     makeHit(46, 14, 180, 64, function()
+        vibrateTap()
         syncBridge()
-        showToast("已刷新状态 · ACT:" .. actKeysStr)
+        showToast("已同步最新状态")
     end)
 
-    -- Hero area: cute poke interaction (restores after 3s)
+    -- Hero area: cute poke interaction with haptic tap (restores after 3s)
     makeHit(160, 74, 240, 236, function()
+        vibrateTap()
         pokeCount = pokeCount + 1
         if pokeCount % 2 == 1 then
             setHero("hero_poke_shy.png", "mini_poke_shy.png")
@@ -355,12 +326,10 @@ local function buildWatchface()
         pokeRestoreAt = os.time() + 3
     end)
 
-    -- Bottom-right shortcuts: try activity launch -> com.akashic.wrist
+    -- Bottom-right shortcuts: gentle Chinese hint (firmware exposes no quickapp launcher)
     makeHit(222, 408, 180, 86, function()
-        local ok, info = tryLaunchQuickApp()
-        if not ok then
-            showToast("ACT:" .. tostring(info))
-        end
+        vibrateTap()
+        showToast("按表冠点啾啾即可点饭/看提醒")
     end)
 
     -- Dataman subscriptions (strictly top-level, non-nested)

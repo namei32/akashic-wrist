@@ -1,5 +1,5 @@
 <template>
-  <div class="page-root">
+  <div class="page-root" onswipe="onPageSwipe">
     <image class="bg-layer" src="/common/img/bg_v6.png" />
 
     <!-- 破框中央主立绘（246x246 1:1 贴纸白边极锐版，点击可戳互动） -->
@@ -79,6 +79,56 @@
       <text class="rem-badge-txt">{{remindCount}}</text>
     </div>
 
+    <!-- 底部极简翻页小点（可左滑也可直接点切到第 2 屏） -->
+    <div class="pager-hit" onclick="onOpenPage2">
+      <div class="dot-active"></div>
+      <div class="dot-idle"></div>
+    </div>
+
+    <!-- 第 2 屏：轻状态快捷卡（准备睡了 / 去动动了 / 喝水 +1） -->
+    <div class="page2-layer" if="{{pageIdx === 1}}">
+      <div class="p2-header">
+        <div class="p2-back-btn" onclick="onBackPage1">
+          <text class="p2-back-txt">&lt; 返回</text>
+        </div>
+        <text class="p2-title">轻状态</text>
+        <div class="p2-dots">
+          <div class="dot-idle"></div>
+          <div class="dot-active"></div>
+        </div>
+      </div>
+
+      <div class="p2-list">
+        <div class="p2-card" onclick="onTapSleepIntent">
+          <image class="p2-avatar" src="/common/img/mini_care.png" />
+          <div class="p2-meta">
+            <text class="p2-card-title">准备睡了</text>
+            <text class="p2-card-sub">今晚开启免打扰 · 切晚安态</text>
+          </div>
+        </div>
+
+        <div class="p2-card" onclick="onTapStretchDone">
+          <image class="p2-avatar" src="/common/img/mini_stretch.png" />
+          <div class="p2-meta">
+            <text class="p2-card-title">去动动了</text>
+            <text class="p2-card-sub">消掉久坐提醒 90 分钟</text>
+          </div>
+        </div>
+
+        <div class="p2-card" onclick="onTapWaterLog">
+          <image class="p2-avatar" src="/common/img/mini_happy.png" />
+          <div class="p2-meta">
+            <text class="p2-card-title">喝水 +1</text>
+            <text class="p2-card-sub">今日已喝 {{waterCups}} 杯水</text>
+          </div>
+        </div>
+      </div>
+
+      <div class="p2-toast" if="{{p2Toast !== ''}}">
+        <text class="p2-toast-txt">{{p2Toast}}</text>
+      </div>
+    </div>
+
     <!-- 快捷确认/提醒弹层 -->
     <div class="overlay-mask" if="{{modalMode !== ''}}" onclick="onCloseModal">
       <div class="overlay-card" onclick="onNoop">
@@ -127,6 +177,10 @@ const DEFAULT_SPRITE = {
 
 export default {
   private: {
+    pageIdx: 0,
+    waterCups: 0,
+    p2Toast: '',
+    p2ToastTimer: null,
     pokeCount: 0,
     pokeTimer: null,
     clockTimer: null,
@@ -181,6 +235,10 @@ export default {
     if (this.pokeTimer) {
       clearTimeout(this.pokeTimer)
       this.pokeTimer = null
+    }
+    if (this.p2ToastTimer) {
+      clearTimeout(this.p2ToastTimer)
+      this.p2ToastTimer = null
     }
   },
 
@@ -275,6 +333,9 @@ export default {
     const rems = Array.isArray(data.reminders) ? data.reminders : []
     this.reminders = rems
     this.remindCount = typeof data.unread_count === 'number' ? data.unread_count : rems.length
+    if (typeof data.water_count === 'number' && data.water_count >= 0) {
+      this.waterCups = data.water_count
+    }
   },
 
   loadCachedSprite() {
@@ -363,6 +424,12 @@ export default {
               const ack = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
               if (ack && ack.ack_title) {
                 this.careMsg = String(ack.ack_title)
+              }
+              if (ack && typeof ack.water_count === 'number') {
+                this.waterCups = ack.water_count
+              }
+              if (actionName === 'sleep_intent' || actionName === 'stretch_done' || actionName === 'water_log') {
+                this.fetchSprite()
               }
             } catch (e) {}
           } else if (res && res.code >= 500 && retriesLeft > 0) {
@@ -460,6 +527,59 @@ export default {
 
   onCloseModal() {
     this.modalMode = ''
+  },
+
+  onPageSwipe(e) {
+    if (this.modalMode !== '') return
+    const dir = e && e.direction ? String(e.direction) : ''
+    if (dir === 'left' && this.pageIdx === 0) {
+      this.buzz()
+      this.pageIdx = 1
+    }
+  },
+
+  onOpenPage2() {
+    if (this.modalMode !== '') return
+    this.buzz()
+    this.pageIdx = 1
+  },
+
+  onBackPage1() {
+    this.buzz()
+    this.pageIdx = 0
+  },
+
+  showP2Toast(msg) {
+    this.p2Toast = msg
+    if (this.p2ToastTimer) clearTimeout(this.p2ToastTimer)
+    this.p2ToastTimer = setTimeout(() => {
+      this.p2Toast = ''
+      this.p2ToastTimer = null
+    }, 2600)
+  },
+
+  onTapSleepIntent() {
+    this.buzz()
+    const aid = this.makeActionId('sleep')
+    this.showP2Toast('晚安啦，今晚开启免打扰~')
+    this.careMsg = '晚安呀，今晚绝不吵你'
+    this.sendAction('sleep_intent', {}, aid, 1)
+  },
+
+  onTapStretchDone() {
+    this.buzz()
+    const aid = this.makeActionId('stretch')
+    this.showP2Toast('真棒！久坐提醒暂停 90 分钟')
+    this.careMsg = '活动完真棒，喝口水呀'
+    this.sendAction('stretch_done', {}, aid, 1)
+  },
+
+  onTapWaterLog() {
+    this.buzz()
+    const aid = this.makeActionId('water')
+    this.waterCups = this.waterCups + 1
+    this.showP2Toast('今日第 ' + this.waterCups + ' 杯水已记录~')
+    this.sendAction('water_log', {}, aid, 1)
   },
 
   onNoop() {}
@@ -769,6 +889,151 @@ export default {
 
 .ov-btn-txt {
   font-size: 18px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+/* 底部极简翻页小点 */
+.pager-hit {
+  position: absolute;
+  left: 166px;
+  top: 492px;
+  width: 100px;
+  height: 22px;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+}
+
+.dot-active {
+  width: 18px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: #ffffff;
+  margin-left: 4px;
+  margin-right: 4px;
+}
+
+.dot-idle {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: rgba(255, 255, 255, 0.48);
+  margin-left: 4px;
+  margin-right: 4px;
+}
+
+/* 第 2 屏：深星夜瓷白轻状态卡（432x514 满屏安全 R 角内收） */
+.page2-layer {
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  width: 432px;
+  height: 514px;
+  background-color: #17133a;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 26px;
+  padding-left: 28px;
+  padding-right: 28px;
+}
+
+.p2-header {
+  width: 376px;
+  height: 46px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.p2-back-btn {
+  width: 96px;
+  height: 38px;
+  border-radius: 19px;
+  background-color: #2f2868;
+  border-width: 1px;
+  border-color: #8f7de0;
+  justify-content: center;
+  align-items: center;
+}
+
+.p2-back-txt {
+  font-size: 16px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.p2-title {
+  font-size: 22px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.p2-dots {
+  width: 56px;
+  height: 20px;
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.p2-list {
+  margin-top: 18px;
+  width: 376px;
+  flex-direction: column;
+}
+
+.p2-card {
+  width: 376px;
+  height: 106px;
+  margin-bottom: 16px;
+  padding-left: 18px;
+  padding-right: 18px;
+  border-radius: 26px;
+  background-color: #fcf9ff;
+  border-width: 2px;
+  border-color: #b6a4e8;
+  flex-direction: row;
+  align-items: center;
+}
+
+.p2-avatar {
+  width: 68px;
+  height: 68px;
+  margin-right: 16px;
+}
+
+.p2-meta {
+  flex-direction: column;
+  justify-content: center;
+}
+
+.p2-card-title {
+  font-size: 22px;
+  font-weight: bold;
+  color: #180e36;
+}
+
+.p2-card-sub {
+  margin-top: 6px;
+  font-size: 15px;
+  color: #5a488c;
+}
+
+.p2-toast {
+  position: absolute;
+  left: 36px;
+  top: 454px;
+  width: 360px;
+  height: 38px;
+  border-radius: 19px;
+  background-color: #6f5ce0;
+  justify-content: center;
+  align-items: center;
+}
+
+.p2-toast-txt {
+  font-size: 15px;
   font-weight: bold;
   color: #ffffff;
 }

@@ -137,15 +137,18 @@
    - 按 3.2 节更新「午饭提醒」「晚饭提醒」「每周周报提醒」三项周期任务指令（保持「Tibo 追踪」不上腕）；用 `list_schedules` 核对下次触发时间并演练一次 `wrist_sprite_set` + `wrist_reminder_push` 核验 `/sprite` 载荷 `< 2 KiB`。
 3. **阶段 3 · 补齐 `watch/WATCH.md` 晚安点检与高优外部事件上腕**：
    - 在 `WATCH.md` 中补入 `[每天 23:30][长期]` 静默晚安门面点检，并在既有 Gmail 申诉、GPT 发布、LOL/Apex 大更新嘱托末尾补入 `<= 36` 字 `wrist_reminder_push` 同步要求。
-4. **阶段 4 · 表盘终稿收口与一次性侧载**：
-   - 清理 `watchface/src/chiu_face.lua` 调试黑条、补齐快捷区中文轻提示与戳小人 `vibrator` 轻震动，重新编译 `akashic-chiu-rw6.bin` 后一次性经 AstroBox 侧载上真机并立即恢复 `com.mi.health` 同步。
+4. **阶段 4 · 端侧双包终稿收口、快应用左滑二屏与一次性侧载（已完成）**：
+   - **Layer 1 表盘终稿**（`watchface/src/chiu_face.lua`）：清理底边 `ACT:` 调试黑条，快捷区改为中文轻提示，并接入 `vibrator` 轻震动，编出 `akashic-chiu-rw6.bin`（`face_id=979825268002`）。
+   - **Layer 2 快应用 `v0.4.0`**（`versionCode: 7`，`watch-app/src/pages/index/index.ux`）：新增左滑 / 底部翻页点进入第 2 屏「轻状态」（「准备睡了」「去动动了」「喝水 +1」+ 显式 `< 返回` 按钮 + Toast），通过 Vela 5.0 官方模拟器无头鼠标左滑截屏看图验收后编出 `com.akashic.wrist.release.0.4.0.rpk`。
+   - **服务端 `wrist@local v0.3.0`**：新增 `sleep_intent`、`stretch_done`、`water_log` 动作、幂等去重、`water_day`/`water_count`/`stretch_snooze_until_ts`/`dnd_until_ts` 持久化以及 `wrist.sleep_intent` / `wrist.posture_ack` 状态事件上报，经 Tailnet `/sprite`（`< 2 KiB`）与 `/action` 实测验收通过。
+   - **一次性双包侧载**：经 AstroBox 零弹窗一次性双包侧载上 REDMI Watch 6（快应用核验升级至 `v7`，终稿表盘覆盖安装完成），立即停止 AstroBox 并恢复启用 `com.mi.health` 后台同步。
 
 ## 7. 持久化状态与规则生命周期表
 
 | 对象与路径 | 单一写入方 | 正常新增与原位更新 | 逻辑失效方式 | 物理删除条件与授权者 | 恢复证据 |
 |---|---|---|---|---|---|
 | `mi_health.sqlite3` (`sync_meta.posture_transition_seq`) | `mi_health@local` | 每次 `posture` 状态边沿翻转时原子 `+1` | 不失效，仅用于生成不撞键的事件 `key` | 当前不得自动删除历史健康记录；仅由用户手动清理插件目录 | 丢失后从 0 重新递增，不影响历史样本 |
-| `sprite_state.json` | `wrist@local` | `wrist_sprite_set` / `wrist_reminder_push` / `ack_reminders` 原子替换 | 情境态超 `expires_at` 自动回退；提醒超 `ttl` 或 `ack` 隐去 | 最多保留最新 3 条活跃提醒，旧项在下次原子写自然淘汰 | 丢失后回退默认陪伴态 |
+| `sprite_state.json` | `wrist@local` | `wrist_sprite_set` / `wrist_reminder_push` / `ack_reminders` / `water_log` / `stretch_done` / `sleep_intent` 原子替换 | 情境态超 `expires_at` 自动回退；提醒超 `ttl` 或 `ack` 隐去；`water_count` 跨日按 `water_day` 自动归零；`stretch_snooze_until_ts` 与 `dnd_until_ts` 到点失效 | 最多保留最新 3 条活跃提醒，旧项在下次原子写自然淘汰 | 丢失后回退默认陪伴态 |
 | `workspace/watch/WATCH.md` | Akashic Agent / 用户 | 按行增删改嘱托，带 `[到 YYYY-MM-DD]` 与 `[长期]` | 到期未续自动移入 `archive.md` | 仅用户叫停或不再需要时删除对应行 | `watch/archive.md` 与 Git/备份留痕 |
 | `scheduler@release` 任务定义 | `scheduler@release` | 通过 `cancel_schedule` + `schedule` 原位升级任务指令 | 周期任务长期有效直至取消 | 仅用户明确取消时移除 | `list_schedules` 实时回读核对 |
 

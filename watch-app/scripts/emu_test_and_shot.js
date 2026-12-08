@@ -38,6 +38,18 @@ async function sendTap(agent, sn, x, y) {
   return false;
 }
 
+async function sendSwipeLeft(agent, y) {
+  if (agent && typeof agent.sendMouse === 'function') {
+    for (let x = 360; x >= 60; x -= 50) {
+      agent.sendMouse({ x, y, buttons: 1 });
+      await sleep(30);
+    }
+    agent.sendMouse({ x: 60, y, buttons: 0 });
+    return true;
+  }
+  return false;
+}
+
 (async () => {
   if (!fs.existsSync(RPK_PATH)) {
     throw new Error(`RPK not found: ${RPK_PATH}`);
@@ -99,6 +111,16 @@ async function sendTap(agent, sn, x, y) {
     const img2 = await agent.getScreenshot();
     fs.writeFileSync(eatShot, img2);
     console.log(`[emu] Saved modal screenshot: ${eatShot} (${img2.length} bytes)`);
+
+    // Close modal (tap mask top-left) and swipe left to verify Page 2 quick status cards
+    await sendTap(agent, inst.sn, 20, 20);
+    await sleep(600);
+    await sendSwipeLeft(agent, 250);
+    await sleep(1200);
+    const p2Shot = path.join(OUT_DIR, 'sg3_page2.png');
+    const img3 = await agent.getScreenshot();
+    fs.writeFileSync(p2Shot, img3);
+    console.log(`[emu] Saved page2 screenshot: ${p2Shot} (${img3.length} bytes)`);
 
     if (kernelLines.length) {
       console.log('[emu] Relevant log tail:\n' + kernelLines.slice(-8).join('\n'));
