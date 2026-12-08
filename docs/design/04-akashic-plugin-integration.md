@@ -52,9 +52,8 @@ REDMI Watch 6 快应用
 ## 3. “饿了”快捷键端到端触发链路（LNK-003）
 
 1. 手表提交 `POST /action`（`action="hungry_order"`, `action_id=...`）。
-2. `wrist` 核对 `action_id` 未处理且不在 120 秒业务冷却窗内后，持久化记录该 `action_id`，随即调用：
-   - `WATCH_EVENTS.emit(source="wrist.action", title="手表快捷触发：饿了", text="用户在手表点击了饿了快捷键，请按既定偏好执行外卖比价（15元内、清淡不重样、只加购物车绝不付款），完成后向主会话与手表回传简短结果。", state=False, key=action_id)`。
-3. 严禁 `wrist` 直接向聊天账本注入伪造的用户消息；一切由 Watch 正常分流唤醒独立后台任务执行 `waimai-compare` 流程，结束后：
+2. `wrist` 核对 `action_id` 未处理且不在 120 秒业务冷却窗内后，通过 `PROGRAMMATIC`（`programmatic.v1`）**即时**拉起独立后台会话（`programmatic:wrist-<action_id>`）执行 `waimai-compare` 技能（不等待 Watch 10 分钟批处理周期），并同步向 `WATCH_EVENTS`（`source="wrist.action"`, `state=False`, `key=action_id`）写入审计日志（`WATCH.md` 约定只记 `log` 防止重复触发），再持久化记录该 `action_id`。
+3. 严禁 `wrist` 直接向主聊天账本注入伪造的用户消息；一切在独立 `programmatic:` 后台会话内执行，结束后：
    - 向主会话「啾啾」汇报选品与已加购物车信息；
    - 调用 `wrist_reminder_push` 把结果压缩成一句短提醒推回手表（如“已加购 xx 套餐 13.8 元，去手机结算”）。
 
