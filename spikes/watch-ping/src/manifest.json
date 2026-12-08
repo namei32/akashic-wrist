@@ -1,0 +1,33 @@
+{
+  "package": "com.akashic.wrist.probe",
+  "name": "小精灵探针",
+  "versionName": "0.1.2",
+  "versionCode": 3,
+  "minPlatformVersion": 1000,
+  "icon": "/common/icon.png",
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    { "name": "system.fetch" },
+    { "name": "system.vibrator" },
+    { "name": "system.storage" },
+    { "name": "system.device" }
+  ],
+  "config": {
+    "logLevel": "log",
+    "designWidth": 432,
+    "debug": false
+  },
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": {
+        "component": "index"
+      }
+    }
+  },
+  "display": {
+    "backgroundColor": "#000000"
+  }
+}

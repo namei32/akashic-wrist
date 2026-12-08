@@ -1,0 +1,31 @@
+# 本地 Agent 指令（不入版本控制，见 WBK-001）
+/AGENTS.md
+/CLAUDE.md
+**/AGENTS.override.md
+
+# 签名私钥与凭据（严禁提交）
+*.jks
+*.keystore
+*.p12
+private.pem
+.env
+.env.*
+*.secret*
+spikes/local/
+spikes/*.json
+spikes/*.sqlite3
+spikes/watch-ping/src/common/local_secret.js
+spikes/watch-ping/sign/
+.temp_*/
+**/.temp_*/
+
+# 构建与运行环境产物
+node_modules/
+dist/
+build/
+*.rpk
+__pycache__/
+*.pyc
+.venv/
+watch-app/sign/
+watch-app/src/common/local_secret.js

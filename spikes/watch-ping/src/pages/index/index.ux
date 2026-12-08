@@ -1,0 +1,204 @@
+<template>
+  <div class="page">
+    <text class="badge">SG-1 · Akashic Wrist</text>
+    <div class="sprite-orb">
+      <text class="face">{{ face }}</text>
+    </div>
+    <text class="line">{{ statusLine }}</text>
+    <text class="check-row">{{ check1Line }}</text>
+    <text class="check-row">{{ check2Line }}</text>
+    <text class="detail">{{ detailLine }}</text>
+
+    <div class="btn-row">
+      <div class="btn btn-primary" onclick="pingHealth">
+        <text class="btn-text">① 连通</text>
+      </div>
+      <div class="btn btn-secondary" onclick="pingNarrowPost">
+        <text class="btn-text">② Bearer</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import fetch from '@system.fetch'
+import vibrator from '@system.vibrator'
+import { PROBE_HEALTH_URL, PROBE_WRIST_URL, PROBE_TOKEN } from '../../common/local_secret'
+
+export default {
+  private: {
+    face: '(^v^)',
+    statusLine: '自动探测手腕链路...',
+    check1Line: '① Tailnet IP: 待测',
+    check2Line: '② Bearer POST: 待测',
+    detailLine: 'REDMI Watch 6 · 432×514',
+    seq: 0
+  },
+
+  onReady() {
+    setTimeout(() => {
+      this.runAutoSuite()
+    }, 200)
+  },
+
+  runAutoSuite() {
+    this.pingHealth(() => {
+      this.pingNarrowPost()
+    })
+  },
+
+  pingHealth(nextCb) {
+    const t0 = Date.now()
+    this.face = '(o_o)'
+    this.statusLine = '正在请求 Tailnet IP...'
+    this.check1Line = '① Tailnet IP: 请求中...'
+    fetch.fetch({
+      url: PROBE_HEALTH_URL,
+      method: 'GET',
+      responseType: 'text',
+      success: (res) => {
+        const dt = Date.now() - t0
+        this.face = '(^v^)'
+        this.check1Line = `① Tailnet 连通 (${res.code}) · ${dt}ms`
+        this.statusLine = `① Tailnet 连通 (${res.code})`
+        this.detailLine = String(res.data || '').slice(0, 44)
+        vibrator.vibrate({ mode: 'short' })
+        if (typeof nextCb === 'function') {
+          nextCb()
+        }
+      },
+      fail: (data, code) => {
+        const dt = Date.now() - t0
+        this.face = '(x_x)'
+        this.check1Line = `① 连通失败 code=${code} (${dt}ms)`
+        this.statusLine = `连通失败 code=${code}`
+        this.detailLine = String(data || '无详情').slice(0, 48)
+        if (typeof nextCb === 'function') {
+          nextCb()
+        }
+      }
+    })
+  },
+
+  pingNarrowPost() {
+    const t0 = Date.now()
+    this.seq += 1
+    this.face = '(o_o)'
+    this.statusLine = '正在发送 Bearer POST...'
+    this.check2Line = '② 8443 Bearer: 请求中...'
+    fetch.fetch({
+      url: PROBE_WRIST_URL,
+      method: 'POST',
+      responseType: 'text',
+      header: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${PROBE_TOKEN}`
+      },
+      data: JSON.stringify({
+        action_id: `w6-probe-${t0}-${this.seq}`,
+        bubble_id: 'hello_sprite'
+      }),
+      success: (res) => {
+        const dt = Date.now() - t0
+        let msg = String(res.data || '')
+        try {
+          const parsed = JSON.parse(msg)
+          if (parsed && parsed.sprite && parsed.sprite.line) {
+            msg = parsed.sprite.line
+          }
+        } catch (e) {}
+        this.face = res.code === 200 ? '(>v<)' : '(O_O)'
+        this.check2Line = `② Bearer POST ${res.code} · ${dt}ms`
+        this.statusLine = res.code === 200 ? 'SG-1 双探针验证通过' : `POST 返回 ${res.code}`
+        this.detailLine = msg.slice(0, 42)
+        vibrator.vibrate({ mode: 'short' })
+      },
+      fail: (data, code) => {
+        const dt = Date.now() - t0
+        this.face = '(x_x)'
+        this.check2Line = `② POST 失败 code=${code} (${dt}ms)`
+        this.statusLine = `POST 失败 code=${code}`
+        this.detailLine = String(data || '无详情').slice(0, 48)
+      }
+    })
+  }
+}
+</script>
+
+<style>
+.page {
+  width: 432px;
+  height: 514px;
+  background-color: #000000;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 28px;
+}
+.badge {
+  color: #7ee2b8;
+  font-size: 20px;
+  margin-bottom: 8px;
+}
+.sprite-orb {
+  width: 96px;
+  height: 96px;
+  border-radius: 48px;
+  background-color: #132620;
+  border-width: 3px;
+  border-color: #7ee2b8;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+.face {
+  color: #a7f3d0;
+  font-size: 28px;
+}
+.line {
+  color: #ffffff;
+  font-size: 24px;
+  text-align: center;
+  lines: 1;
+  margin-bottom: 6px;
+}
+.check-row {
+  color: #a7f3d0;
+  font-size: 20px;
+  text-align: center;
+  lines: 1;
+  margin-bottom: 4px;
+}
+.detail {
+  color: #9ca3af;
+  font-size: 18px;
+  text-align: center;
+  lines: 2;
+  margin-top: 2px;
+  margin-bottom: 12px;
+}
+.btn-row {
+  width: 356px;
+  height: 62px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.btn {
+  width: 170px;
+  height: 60px;
+  border-radius: 30px;
+  align-items: center;
+  justify-content: center;
+}
+.btn-primary {
+  background-color: #1f5f46;
+}
+.btn-secondary {
+  background-color: #262b36;
+}
+.btn-text {
+  color: #ffffff;
+  font-size: 22px;
+}
+</style>
