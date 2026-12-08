@@ -405,7 +405,7 @@ export default {
 }
 
 .clock-txt {
-  color: #3d2c66;
+  color: #251748;
   font-size: 48px;
   font-weight: bold;
   text-align: center;
@@ -431,29 +431,29 @@ export default {
 }
 
 .greet-txt {
-  color: #2e224a;
+  color: #21153e;
   font-size: 14px;
   font-weight: bold;
   lines: 1;
   text-overflow: ellipsis;
 }
 
-/* 右上圆形破框徽章 */
+/* 右上圆形破框徽章（下移2px避开顶边裁切，1:1 匹配 56px 头像） */
 .badge-ring {
   position: absolute;
   left: 298px;
-  top: 0px;
+  top: 2px;
   width: 102px;
-  height: 78px;
+  height: 80px;
 }
 
 .badge-avatar {
   position: absolute;
-  left: 320px;
-  top: 7px;
-  width: 58px;
-  height: 58px;
-  border-radius: 29px;
+  left: 321px;
+  top: 12px;
+  width: 56px;
+  height: 56px;
+  border-radius: 28px;
 }
 
 /* 左下心情与日期双段卡 (y=296..448) */
@@ -539,7 +539,7 @@ export default {
 /* 右中 2x2 身体数据 (y=296..360) */
 .m-num {
   position: absolute;
-  color: #2b1f47;
+  color: #1f143b;
   font-size: 16px;
   font-weight: bold;
   lines: 1;

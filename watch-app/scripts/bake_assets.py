@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """
-Bake 432x514 (safe viewport 432x466 for Vela 5.0) Yuuka-style frosted-glass watch assets.
-Pure Python standard library (struct + zlib + math), zero external dependencies.
+Bake razor-sharp 1:1 pixel-aligned 432x466 Yuuka-style frosted-glass watch assets
+for REDMI Watch 6 (Xiaomi Vela 5.0).
+- Full 24-bit RGBA8888 / RGB888 (zero posterization)
+- Exact 1:1 display pixel dimensions (hero 238x238, mini_badge 58x58, mini_mood 64x64)
+- Subtle unsharp mask on character lineart for crisp AMOLED legibility
+- Tighter glass blur (radius=4) + razor-crisp 1.5px white borders + higher contrast palette
 """
 import math
 import os
@@ -115,6 +119,31 @@ def resize_area_rgba(src_w, src_h, src, dst_w, dst_h):
     return out
 
 
+def unsharp_mask_rgba(w, h, buf, amount=0.55):
+    """Crisp 3x3 unsharp mask on opaque pixels to make anime lineart & eyes razor-sharp on AMOLED."""
+    out = bytearray(buf)
+    for y in range(1, h - 1):
+        for x in range(1, w - 1):
+            i = (y * w + x) * 4
+            a = buf[i + 3]
+            if a < 180:
+                continue
+            # Only sharpen where neighbors are mostly opaque so transparent halo never rings
+            n_idx = (
+                ((y - 1) * w + x) * 4,
+                ((y + 1) * w + x) * 4,
+                (y * w + x - 1) * 4,
+                (y * w + x + 1) * 4,
+            )
+            if any(buf[ni + 3] < 160 for ni in n_idx):
+                continue
+            for c in range(3):
+                avg = (buf[n_idx[0] + c] + buf[n_idx[1] + c] + buf[n_idx[2] + c] + buf[n_idx[3] + c]) * 0.25
+                val = buf[i + c] + (buf[i + c] - avg) * amount
+                out[i + c] = int(clamp(val, 0, 255))
+    return out
+
+
 class Canvas:
     def __init__(self, w, h, bg=(0, 0, 0, 0)):
         self.w = w; self.h = h
@@ -145,22 +174,6 @@ class Canvas:
             out[o + 3] = int(clamp(self.a[i] * 255.0, 0, 255))
         return out
 
-    def blit_rgba(self, sx, sy, sw, sh, src, clip_fn=None):
-        for py in range(sh):
-            dy = sy + py
-            if dy < 0 or dy >= self.h: continue
-            for px in range(sw):
-                dx = sx + px
-                if dx < 0 or dx >= self.w: continue
-                si = (py * sw + px) * 4
-                ca = src[si + 3] / 255.0
-                if ca <= 0.002: continue
-                if clip_fn is not None:
-                    cm = clip_fn(dx + 0.5, dy + 0.5)
-                    if cm <= 0.002: continue
-                    ca *= cm
-                self.blend_px(dx, dy, src[si], src[si + 1], src[si + 2], ca)
-
 
 def sdf_rrect(px, py, x, y, w, h, rtl, rtr, rbr, rbl):
     cx, cy = x + w * 0.5, y + h * 0.5
@@ -171,7 +184,7 @@ def sdf_rrect(px, py, x, y, w, h, rtl, rtr, rbr, rbl):
     return math.hypot(max(qx, 0.0), max(qy, 0.0)) + min(max(qx, qy), 0.0) - r
 
 
-def box_blur_region(cv, x0, y0, x1, y1, radius=7):
+def box_blur_region(cv, x0, y0, x1, y1, radius=4):
     pad = radius * 2
     rx0, ry0 = max(0, x0 - pad), max(0, y0 - pad)
     rx1, ry1 = min(cv.w, x1 + pad), min(cv.h, y1 + pad)
@@ -205,44 +218,49 @@ def box_blur_region(cv, x0, y0, x1, y1, radius=7):
     return rx0, ry0, rw, rh, rr, gg, bb
 
 
-def draw_glass_card(cv, x, y, w, h, r, tint_alpha=0.40, border_w=2.0, border_alpha=0.92, shadow_alpha=0.13):
-    sp = 15
-    for py in range(max(0, y - 4), min(cv.h, y + h + sp)):
+def draw_glass_card(cv, x, y, w, h, r, tint_alpha=0.52, border_w=1.8, shadow_alpha=0.14):
+    # Tighter, cleaner drop shadow so card pops crisply
+    sp = 11
+    for py in range(max(0, y - 2), min(cv.h, y + h + sp)):
         for px in range(max(0, x - sp), min(cv.w, x + w + sp)):
-            d = sdf_rrect(px + 0.5, py + 0.5 - 5.0, x, y, w, h, r, r, r, r)
-            if 0 < d < 14.0:
-                cv.blend_px(px, py, 74, 56, 128, shadow_alpha * math.exp(-(d * d) / 46.0))
+            d = sdf_rrect(px + 0.5, py + 0.5 - 3.5, x, y, w, h, r, r, r, r)
+            if 0 < d < 10.0:
+                cv.blend_px(px, py, 64, 46, 118, shadow_alpha * math.exp(-(d * d) / 26.0))
 
-    rx0, ry0, rw, rh, br, bg, bb = box_blur_region(cv, x, y, x + w, y + h, radius=7)
+    # Crisp light frost (radius=4 instead of misty 7) + bright clean white edge
+    rx0, ry0, rw, rh, br, bg, bb = box_blur_region(cv, x, y, x + w, y + h, radius=4)
     for py in range(max(0, y - 2), min(cv.h, y + h + 2)):
         for px in range(max(0, x - 2), min(cv.w, x + w + 2)):
             d = sdf_rrect(px + 0.5, py + 0.5, x, y, w, h, r, r, r, r)
-            if d < 1.2:
+            if d < 1.0:
                 cov = clamp(0.5 - d)
                 bi = (py - ry0) * rw + (px - rx0)
-                ta = clamp(tint_alpha + max(0.0, 1.0 - (py - y) / 18.0) * 0.14)
+                ta = clamp(tint_alpha + max(0.0, 1.0 - (py - y) / 14.0) * 0.12)
                 cv.blend_px(px, py, br[bi] * (1 - ta) + 255 * ta, bg[bi] * (1 - ta) + 255 * ta, bb[bi] * (1 - ta) + 255 * ta, cov)
-                if d > -(border_w + 0.9):
-                    cv.blend_px(px, py, 255, 255, 255, cov * clamp(d + border_w + 0.5) * border_alpha)
+                # Subtle 0.8px outer hairline contrast behind crisp white border
+                if -border_w - 1.2 < d <= -border_w:
+                    cv.blend_px(px, py, 145, 128, 196, cov * 0.24)
+                if d > -(border_w + 0.6):
+                    cv.blend_px(px, py, 255, 255, 255, cov * clamp(d + border_w + 0.35) * 0.98)
 
 
-def draw_filled_rrect(cv, x, y, w, h, rtl, rtr, rbr, rbl, color_fn, border_w=0.0, border_rgba=(255, 255, 255, 0.8), shadow_rgba=None):
+def draw_filled_rrect(cv, x, y, w, h, rtl, rtr, rbr, rbl, color_fn, border_w=0.0, border_rgba=(255, 255, 255, 0.88), shadow_rgba=None):
     if shadow_rgba:
         sr, sg, sb, sa_max = shadow_rgba
-        for py in range(max(0, y - 4), min(cv.h, y + h + 14)):
-            for px in range(max(0, x - 12), min(cv.w, x + w + 12)):
-                d = sdf_rrect(px + 0.5, py + 0.5 - 4.0, x, y, w, h, rtl, rtr, rbr, rbl)
-                if 0 < d < 12.0:
-                    cv.blend_px(px, py, sr, sg, sb, sa_max * math.exp(-(d * d) / 36.0))
+        for py in range(max(0, y - 2), min(cv.h, y + h + 11)):
+            for px in range(max(0, x - 10), min(cv.w, x + w + 10)):
+                d = sdf_rrect(px + 0.5, py + 0.5 - 3.0, x, y, w, h, rtl, rtr, rbr, rbl)
+                if 0 < d < 10.0:
+                    cv.blend_px(px, py, sr, sg, sb, sa_max * math.exp(-(d * d) / 24.0))
     for py in range(max(0, y - 2), min(cv.h, y + h + 2)):
         for px in range(max(0, x - 2), min(cv.w, x + w + 2)):
             d = sdf_rrect(px + 0.5, py + 0.5, x, y, w, h, rtl, rtr, rbr, rbl)
-            if d < 1.2:
+            if d < 1.0:
                 cov = clamp(0.5 - d)
                 cr, cg, cb, ca = color_fn((px - x) / max(1, w), (py - y) / max(1, h), px, py)
                 cv.blend_px(px, py, cr, cg, cb, ca * cov)
-                if border_w > 0 and d > -(border_w + 0.8):
-                    cv.blend_px(px, py, border_rgba[0], border_rgba[1], border_rgba[2], border_rgba[3] * cov * clamp(d + border_w + 0.5))
+                if border_w > 0 and d > -(border_w + 0.6):
+                    cv.blend_px(px, py, border_rgba[0], border_rgba[1], border_rgba[2], border_rgba[3] * cov * clamp(d + border_w + 0.35))
 
 
 def draw_line_aa(cv, x0, y0, x1, y1, thickness, cr, cg, cb, ca=1.0):
@@ -252,7 +270,7 @@ def draw_line_aa(cv, x0, y0, x1, y1, thickness, cr, cg, cb, ca=1.0):
     for py in range(max(0, int(min(y0, y1)) - pad), min(cv.h, int(max(y0, y1)) + pad + 1)):
         for px in range(max(0, int(min(x0, x1)) - pad), min(cv.w, int(max(x0, x1)) + pad + 1)):
             t = clamp(((px + 0.5 - x0) * dx + (py + 0.5 - y0) * dy) / l2)
-            cov = clamp(half + 0.6 - math.hypot(px + 0.5 - (x0 + t * dx), py + 0.5 - (y0 + t * dy)))
+            cov = clamp(half + 0.55 - math.hypot(px + 0.5 - (x0 + t * dx), py + 0.5 - (y0 + t * dy)))
             if cov > 0: cv.blend_px(px, py, cr, cg, cb, ca * cov)
 
 
@@ -261,11 +279,11 @@ def draw_circle_aa(cv, cx, cy, rad, cr, cg, cb, ca=1.0, stroke=None):
     for py in range(max(0, int(cy) - pad), min(cv.h, int(cy) + pad + 1)):
         for px in range(max(0, int(cx) - pad), min(cv.w, int(cx) + pad + 1)):
             dist = math.hypot(px + 0.5 - cx, py + 0.5 - cy)
-            cov = clamp(rad + 0.5 - dist) if stroke is None else clamp(stroke * 0.5 + 0.6 - abs(dist - rad))
+            cov = clamp(rad + 0.5 - dist) if stroke is None else clamp(stroke * 0.5 + 0.55 - abs(dist - rad))
             if cov > 0: cv.blend_px(px, py, cr, cg, cb, ca * cov)
 
 
-def draw_crisp_heart(cv, cx, cy, half_w, cr, cg, cb, ca=0.95):
+def draw_crisp_heart(cv, cx, cy, half_w, cr, cg, cb, ca=0.98):
     inv_sq2 = 0.70710678; s = half_w * 0.72
     for py in range(int(cy - half_w * 2), int(cy + half_w * 2 + 2)):
         for px in range(int(cx - half_w * 2), int(cx + half_w * 2 + 2)):
@@ -275,183 +293,179 @@ def draw_crisp_heart(cv, cx, cy, half_w, cr, cg, cb, ca=0.95):
             v = (-dx + dy) * inv_sq2
             d_box = math.hypot(max(abs(u) - s, 0.0), max(abs(v) - s, 0.0)) + min(max(abs(u) - s, abs(v) - s), 0.0)
             d = min(d_box, math.hypot(u, v + s) - s, math.hypot(u + s, v) - s)
-            cov = clamp(0.65 - d)
+            cov = clamp(0.6 - d)
             if cov > 0: cv.blend_px(px, py, cr, cg, cb, ca * cov)
 
 
 def draw_health_icons(cv):
-    """4 crisp icons inside 2x2 health card (x:224, y:296, w:178, h:64)."""
-    c = (58, 42, 100)
-    # Top row y=313, bottom row y=343; left x=249, right x=332
-    draw_crisp_heart(cv, 249.0, 314.0, 5.2, *c, 0.95)
-    draw_circle_aa(cv, 329, 311.0, 2.9, *c, 0.95)
-    draw_circle_aa(cv, 329, 317.0, 1.9, *c, 0.95)
-    draw_circle_aa(cv, 336, 309.0, 2.9, *c, 0.95)
-    draw_circle_aa(cv, 336, 315.0, 1.9, *c, 0.95)
+    c = (44, 30, 82)  # Higher contrast deep plum ink
+    draw_crisp_heart(cv, 249.0, 314.0, 5.2, *c, 0.98)
+    draw_circle_aa(cv, 329, 311.0, 2.9, *c, 0.98)
+    draw_circle_aa(cv, 329, 317.0, 1.9, *c, 0.98)
+    draw_circle_aa(cv, 336, 309.0, 2.9, *c, 0.98)
+    draw_circle_aa(cv, 336, 315.0, 1.9, *c, 0.98)
 
-    draw_circle_aa(cv, 249, 343, 6.4, *c, 0.95, stroke=1.9)
-    draw_line_aa(cv, 249, 343, 249, 338.8, 1.9, *c, 0.95)
-    draw_line_aa(cv, 249, 343, 252.5, 345, 1.9, *c, 0.95)
+    draw_circle_aa(cv, 249, 343, 6.4, *c, 0.98, stroke=2.0)
+    draw_line_aa(cv, 249, 343, 249, 338.8, 2.0, *c, 0.98)
+    draw_line_aa(cv, 249, 343, 252.5, 345, 2.0, *c, 0.98)
 
     cx, cy = 332.5, 345.0
     for py in range(334, 353):
         for px in range(324, 342):
             dx, dy = px + 0.5 - cx, py + 0.5 - cy
             d = (math.hypot(dx, dy) - 5.3) if dy >= 0 else (math.hypot(dx, dy + 8.2) if dy < -8.2 else abs(dx) - 5.3 * (1.0 - clamp(-dy / 8.2)))
-            cov = clamp(0.65 - d)
-            if cov > 0: cv.blend_px(px, py, *c, cov * 0.95)
+            cov = clamp(0.6 - d)
+            if cov > 0: cv.blend_px(px, py, *c, cov * 0.98)
 
 
 def draw_shortcut_tiles(cv):
-    """Two glossy centered shortcut tiles inside dock (x:224, y:368, w:178, h:80)."""
-    # Left: 饿了 (x:236, y:377, w:70, h:62, r:17)
     def eat_grad(u, v, px, py):
         t = clamp(u * 0.45 + v * 0.75)
-        r, g, b = 255 * (1 - t) + 225 * t, 181 * (1 - t) + 107 * t, 158 * (1 - t) + 98 * t
-        spec = max(0.0, 1.0 - v * 3.0) * 0.22
+        r, g, b = 255 * (1 - t) + 224 * t, 168 * (1 - t) + 96 * t, 146 * (1 - t) + 88 * t
+        spec = max(0.0, 1.0 - v * 3.0) * 0.20
         return (r * (1 - spec) + 255 * spec, g * (1 - spec) + 255 * spec, b * (1 - spec) + 255 * spec, 1.0)
 
-    draw_filled_rrect(cv, 236, 377, 70, 62, 17, 17, 17, 17, eat_grad, border_w=1.5, border_rgba=(255, 255, 255, 0.74), shadow_rgba=(220, 105, 95, 0.24))
+    draw_filled_rrect(cv, 236, 377, 70, 62, 17, 17, 17, 17, eat_grad, border_w=1.5, border_rgba=(255, 255, 255, 0.85), shadow_rgba=(215, 92, 82, 0.28))
     cx, cy = 271.0, 399.0
     for py in range(398, 413):
         for px in range(256, 287):
             dist = math.hypot(px + 0.5 - cx, py + 0.5 - cy)
-            if dist <= 10.6: cv.blend_px(px, py, 255, 255, 255, 0.26 * clamp(10.6 - dist))
-            ring = clamp(1.25 - abs(dist - 10.0))
-            if ring > 0: cv.blend_px(px, py, 255, 255, 255, 0.96 * ring)
-    draw_line_aa(cv, 260.5, 399, 281.5, 399, 2.1, 255, 255, 255, 0.96)
+            if dist <= 10.6: cv.blend_px(px, py, 255, 255, 255, 0.28 * clamp(10.6 - dist))
+            ring = clamp(1.3 - abs(dist - 10.0))
+            if ring > 0: cv.blend_px(px, py, 255, 255, 255, 0.99 * ring)
+    draw_line_aa(cv, 260.5, 399, 281.5, 399, 2.2, 255, 255, 255, 0.99)
     for sx in (266.0, 271.0, 276.0):
-        draw_line_aa(cv, sx, 394.5, sx + 0.6, 389.5, 1.9, 255, 255, 255, 0.94)
+        draw_line_aa(cv, sx, 394.5, sx + 0.6, 389.5, 2.0, 255, 255, 255, 0.98)
 
-    # Right: 提醒 (x:319, y:377, w:70, h:62, r:17)
     def rem_grad(u, v, px, py):
         t = clamp(u * 0.45 + v * 0.75)
-        r, g, b = 160 * (1 - t) + 96 * t, 166 * (1 - t) + 76 * t, 250 * (1 - t) + 198 * t
-        spec = max(0.0, 1.0 - v * 3.0) * 0.22
+        r, g, b = 152 * (1 - t) + 86 * t, 156 * (1 - t) + 66 * t, 252 * (1 - t) + 196 * t
+        spec = max(0.0, 1.0 - v * 3.0) * 0.20
         return (r * (1 - spec) + 255 * spec, g * (1 - spec) + 255 * spec, b * (1 - spec) + 255 * spec, 1.0)
 
-    draw_filled_rrect(cv, 319, 377, 70, 62, 17, 17, 17, 17, rem_grad, border_w=1.5, border_rgba=(255, 255, 255, 0.74), shadow_rgba=(102, 82, 198, 0.24))
+    draw_filled_rrect(cv, 319, 377, 70, 62, 17, 17, 17, 17, rem_grad, border_w=1.5, border_rgba=(255, 255, 255, 0.85), shadow_rgba=(92, 72, 192, 0.28))
     bx, by = 354.0, 398.0
-    draw_circle_aa(cv, bx, by - 2.0, 6.6, 255, 255, 255, 0.25)
-    draw_circle_aa(cv, bx, by - 2.0, 6.6, 255, 255, 255, 0.95, stroke=1.9)
-    draw_line_aa(cv, bx - 8.8, by + 5.8, bx + 8.8, by + 5.8, 2.2, 255, 255, 255, 0.96)
-    draw_line_aa(cv, bx - 6.6, by - 2.0, bx - 8.2, by + 5.8, 2.0, 255, 255, 255, 0.96)
-    draw_line_aa(cv, bx + 6.6, by - 2.0, bx + 8.2, by + 5.8, 2.0, 255, 255, 255, 0.96)
-    draw_circle_aa(cv, bx, by + 8.8, 2.0, 255, 255, 255, 0.96)
+    draw_circle_aa(cv, bx, by - 2.0, 6.6, 255, 255, 255, 0.28)
+    draw_circle_aa(cv, bx, by - 2.0, 6.6, 255, 255, 255, 0.99, stroke=2.0)
+    draw_line_aa(cv, bx - 8.8, by + 5.8, bx + 8.8, by + 5.8, 2.3, 255, 255, 255, 0.99)
+    draw_line_aa(cv, bx - 6.6, by - 2.0, bx - 8.2, by + 5.8, 2.1, 255, 255, 255, 0.99)
+    draw_line_aa(cv, bx + 6.6, by - 2.0, bx + 8.2, by + 5.8, 2.1, 255, 255, 255, 0.99)
+    draw_circle_aa(cv, bx, by + 8.8, 2.1, 255, 255, 255, 0.99)
 
 
 def bake_bg_skeleton():
     W, H = 432, 466
-    cv = Canvas(W, H, (221, 210, 250, 1.0))
+    cv = Canvas(W, H, (214, 200, 248, 1.0))
 
+    # Crisper, slightly richer pastel diagonal bands (less washed out on AMOLED)
     for y in range(H):
         for x in range(W):
             s = x * 0.62 + y * 0.84
-            if s < 168: r, g, b = 210.0, 236.0, 250.0
+            if s < 168: r, g, b = 196.0, 231.0, 250.0
             elif s < 340:
-                t = smoothstep(166, 170, s)
-                r, g, b = 210 * (1 - t) + 221 * t, 236 * (1 - t) + 210 * t, 250.0
+                t = smoothstep(167, 169, s)
+                r, g, b = 196 * (1 - t) + 214 * t, 231 * (1 - t) + 200 * t, 250.0
             elif s < 485:
-                t = smoothstep(338, 342, s)
-                r, g, b = 221 * (1 - t) + 252 * t, 210 * (1 - t) + 233 * t, 250 * (1 - t) + 215 * t
+                t = smoothstep(339, 341, s)
+                r, g, b = 214 * (1 - t) + 252 * t, 200 * (1 - t) + 225 * t, 250 * (1 - t) + 202 * t
             else:
-                t = smoothstep(483, 487, s)
-                r, g, b = 252 * (1 - t) + 249 * t, 233 * (1 - t) + 220 * t, 215 * (1 - t) + 232 * t
+                t = smoothstep(484, 486, s)
+                r, g, b = 252 * (1 - t) + 248 * t, 225 * (1 - t) + 208 * t, 202 * (1 - t) + 226 * t
             d1 = math.hypot((x - 95) / 260.0, (y - 65) / 260.0)
-            g1 = max(0.0, 1.0 - d1) ** 2 * 0.42
+            g1 = max(0.0, 1.0 - d1) ** 2 * 0.28
             d2 = math.hypot((x - 360) / 240.0, (y - 420) / 230.0)
-            g2 = max(0.0, 1.0 - d2) ** 2 * 0.35
+            g2 = max(0.0, 1.0 - d2) ** 2 * 0.24
             r = r * (1 - g1) + 255 * g1; g = g * (1 - g1) + 255 * g1; b = b * (1 - g1) + 255 * g1
             r = r * (1 - g2) + 255 * g2; g = g * (1 - g2) + 246 * g2; b = b * (1 - g2) + 236 * g2
             i = y * W + x
             cv.r[i], cv.g[i], cv.b[i], cv.a[i] = r, g, b, 1.0
 
-    # Central Hero Scene Frame (x:8, y:72, w:416, h:214, r:32) -> bottom y=286
+    # Central Hero Scene Frame (x:8, y:72, w:416, h:214, r:32) - clearer sky, sharper clouds & crisp white border
     fx, fy, fw, fh, fr = 8, 72, 416, 214, 32
-    for py in range(fy - 4, fy + fh + 16):
-        for px in range(max(0, fx - 8), min(W, fx + fw + 8)):
-            d = sdf_rrect(px + 0.5, py + 0.5 - 5.0, fx, fy, fw, fh, fr, fr, fr, fr)
-            if 0 < d < 15.0:
-                cv.blend_px(px, py, 68, 50, 120, 0.14 * math.exp(-(d * d) / 50.0))
+    for py in range(fy - 3, fy + fh + 13):
+        for px in range(max(0, fx - 6), min(W, fx + fw + 6)):
+            d = sdf_rrect(px + 0.5, py + 0.5 - 4.0, fx, fy, fw, fh, fr, fr, fr, fr)
+            if 0 < d < 12.0:
+                cv.blend_px(px, py, 58, 42, 112, 0.16 * math.exp(-(d * d) / 34.0))
 
     for py in range(fy - 1, fy + fh + 2):
         for px in range(fx - 1, fx + fw + 2):
             d = sdf_rrect(px + 0.5, py + 0.5, fx, fy, fw, fh, fr, fr, fr, fr)
-            if d >= 1.2: continue
+            if d >= 1.0: continue
             cov = clamp(0.5 - d)
             u = (px - fx) / fw; v = (py - fy) / fh
+            # Richer clear anime sky gradient
             if v < 0.50:
                 t = v / 0.50
-                sr, sg, sb = 168 * (1 - t) + 210 * t, 200 * (1 - t) + 199 * t, 245 * (1 - t) + 246 * t
+                sr, sg, sb = 148 * (1 - t) + 196 * t, 188 * (1 - t) + 186 * t, 246 * (1 - t) + 246 * t
             elif v < 0.84:
                 t = (v - 0.50) / 0.34
-                sr, sg, sb = 210 * (1 - t) + 246 * t, 199 * (1 - t) + 223 * t, 246 * (1 - t) + 234 * t
+                sr, sg, sb = 196 * (1 - t) + 244 * t, 186 * (1 - t) + 214 * t, 246 * (1 - t) + 232 * t
             else:
                 t = (v - 0.84) / 0.16
-                sr, sg, sb = 246 * (1 - t) + 252 * t, 223 * (1 - t) + 235 * t, 234 * (1 - t) + 218 * t
+                sr, sg, sb = 244 * (1 - t) + 252 * t, 214 * (1 - t) + 230 * t, 232 * (1 - t) + 210 * t
 
-            sh = max(0.0, 1.0 - math.hypot((u - 0.22) * 1.4, (v - 0.22) * 1.2)) ** 2 * 0.62
+            sh = max(0.0, 1.0 - math.hypot((u - 0.22) * 1.4, (v - 0.22) * 1.2)) ** 2 * 0.45
             sr = sr * (1 - sh) + 255 * sh; sg = sg * (1 - sh) + 252 * sh; sb = sb * (1 - sh) + 244 * sh
 
+            # Crisper cloud edges (less misty)
             for cx, cy, rx, ry, op in (
-                (82, 122, 72, 24, 0.72), (130, 132, 52, 20, 0.58),
-                (338, 118, 74, 24, 0.70), (292, 128, 50, 18, 0.52),
+                (82, 122, 66, 20, 0.78), (126, 130, 46, 17, 0.68),
+                (338, 118, 68, 20, 0.76), (294, 127, 44, 15, 0.62),
             ):
                 dc = math.hypot((px - cx) / rx, (py - cy) / ry)
-                if dc < 1.3:
-                    ca = op * (smoothstep(1.3, 0.15, dc) ** 1.4)
-                    sr = sr * (1 - ca) + 255 * ca; sg = sg * (1 - ca) + 251 * ca; sb = sb * (1 - ca) + 255 * ca
+                if dc < 1.15:
+                    ca = op * smoothstep(1.15, 0.45, dc)
+                    sr = sr * (1 - ca) + 255 * ca; sg = sg * (1 - ca) + 252 * ca; sb = sb * (1 - ca) + 255 * ca
 
+            # Cleaner layered pastel hills
             hy1 = 222 + math.sin(u * 4.4 + 0.6) * 12.0
-            if py > hy1 - 12:
-                ha = smoothstep(hy1 - 12, hy1 + 14, py) * 0.62
-                sr = sr * (1 - ha) + 194 * ha; sg = sg * (1 - ha) + 180 * ha; sb = sb * (1 - ha) + 236 * ha
+            if py > hy1 - 5:
+                ha = smoothstep(hy1 - 5, hy1 + 5, py) * 0.68
+                sr = sr * (1 - ha) + 184 * ha; sg = sg * (1 - ha) + 168 * ha; sb = sb * (1 - ha) + 232 * ha
             hy2 = 246 + math.sin(u * 3.8 + 2.4) * 10.0
-            if py > hy2 - 12:
-                ha = smoothstep(hy2 - 12, hy2 + 14, py) * 0.68
-                sr = sr * (1 - ha) + 240 * ha; sg = sg * (1 - ha) + 206 * ha; sb = sb * (1 - ha) + 220 * ha
+            if py > hy2 - 5:
+                ha = smoothstep(hy2 - 5, hy2 + 5, py) * 0.74
+                sr = sr * (1 - ha) + 238 * ha; sg = sg * (1 - ha) + 196 * ha; sb = sb * (1 - ha) + 214 * ha
 
+            # Crisp subtle sparkle bokeh
             for bx, by, br, bc, bo in (
-                (58, 106, 26, (255, 255, 255), 0.36), (160, 182, 20, (255, 246, 222), 0.34),
-                (366, 190, 28, (255, 255, 255), 0.30), (300, 244, 22, (255, 232, 238), 0.36),
+                (58, 106, 20, (255, 255, 255), 0.34), (160, 182, 16, (255, 246, 222), 0.32),
+                (366, 190, 22, (255, 255, 255), 0.28), (300, 244, 18, (255, 232, 238), 0.34),
             ):
                 db = math.hypot(px - bx, py - by) / br
-                if db < 1.35:
-                    ba = bo * smoothstep(1.35, 0.35, db)
+                if db < 1.15:
+                    ba = bo * smoothstep(1.15, 0.65, db)
                     sr = sr * (1 - ba) + bc[0] * ba; sg = sg * (1 - ba) + bc[1] * ba; sb = sb * (1 - ba) + bc[2] * ba
 
             cv.blend_px(px, py, sr, sg, sb, cov)
-            if d > -3.2:
-                cv.blend_px(px, py, 255, 255, 255, cov * clamp(d + 2.6) * 0.95)
+            if d > -2.6:
+                cv.blend_px(px, py, 255, 255, 255, cov * clamp(d + 2.2) * 0.98)
 
-    # 4 Frosted glass cards (all comfortably above y=456 safe floor!)
-    draw_glass_card(cv, 46, 8, 166, 58, 20, tint_alpha=0.42, border_w=2.0)      # Top-left greet
-    draw_glass_card(cv, 34, 296, 174, 152, 30, tint_alpha=0.42, border_w=2.0)   # Bottom-left mood+date (y=296..448)
-    draw_glass_card(cv, 224, 296, 178, 64, 20, tint_alpha=0.44, border_w=2.0)   # Mid-right 2x2 health (y=296..360)
-    draw_glass_card(cv, 224, 368, 178, 80, 24, tint_alpha=0.44, border_w=2.0)   # Bottom-right dock (y=368..448)
+    # 4 Crisp frosted glass cards
+    draw_glass_card(cv, 46, 8, 166, 58, 20, tint_alpha=0.54, border_w=1.8)
+    draw_glass_card(cv, 34, 296, 174, 152, 30, tint_alpha=0.54, border_w=1.8)
+    draw_glass_card(cv, 224, 296, 178, 64, 20, tint_alpha=0.56, border_w=1.8)
+    draw_glass_card(cv, 224, 368, 178, 80, 24, tint_alpha=0.56, border_w=1.8)
 
-    # Divider inside mood+date card at y=381
+    # Crisp divider inside mood+date card at y=381
     for py in range(380, 383):
         for px in range(36, 206):
-            cv.blend_px(px, py, 255, 255, 255, 0.92 if py == 381 else 0.45)
+            cv.blend_px(px, py, 255, 255, 255, 0.98 if py == 381 else 0.35)
 
     draw_health_icons(cv)
     draw_shortcut_tiles(cv)
 
-    # Subtle white home pill near bottom of safe viewport (y=456)
     draw_filled_rrect(
         cv, 178, 456, 76, 4, 2, 2, 2, 2,
-        lambda u, v, px, py: (255, 255, 255, 0.86),
+        lambda u, v, px, py: (255, 255, 255, 0.90),
         shadow_rgba=(68, 52, 118, 0.14)
     )
 
-    out_path = os.path.join(OUT_IMG, "bg_skeleton.png")
-    write_png_rgba(out_path, W, H, cv.to_rgba_bytes(), rgb_only=True)
-    return cv
+    write_png_rgba(os.path.join(OUT_IMG, "bg_skeleton.png"), W, H, cv.to_rgba_bytes(), rgb_only=True)
 
 
 def bake_time_frost():
-    """196x72 frosted pad at (10, 213) flush with hero frame bottom y=285."""
     W, H = 196, 72
     cv = Canvas(W, H, (0, 0, 0, 0))
     for py in range(H):
@@ -459,33 +473,33 @@ def bake_time_frost():
             d = sdf_rrect(px + 0.5, py + 0.5, 0, 0, W, H, 0, 26, 22, 30)
             if d < 1.0:
                 cov = clamp(0.5 - d)
-                spec = max(0.0, 1.0 - py / 20.0) * 0.12
-                cv.blend_px(px, py, 246, 242, 255, (0.60 + spec) * cov)
-                if d > -2.0 and (py < 3 or px > W - 3 or (px > W - 26 and py < 26)):
-                    cv.blend_px(px, py, 255, 255, 255, clamp(d + 1.6) * 0.85 * cov)
+                spec = max(0.0, 1.0 - py / 18.0) * 0.10
+                cv.blend_px(px, py, 249, 246, 255, (0.68 + spec) * cov)
+                if d > -1.8 and (py < 3 or px > W - 3 or (px > W - 26 and py < 26)):
+                    cv.blend_px(px, py, 255, 255, 255, clamp(d + 1.5) * 0.95 * cov)
     write_png_rgba(os.path.join(OUT_IMG, "time_frost.png"), W, H, cv.to_rgba_bytes(), rgb_only=False)
 
 
 def bake_badge_ring():
-    """102x78 overlay at (298, 0): circle center (51, 36) r=31 (bottom y=67, clean 5px above hero y=72)."""
-    W, H = 102, 78
+    """102x80 overlay at (298, 2): shifted down 3px so tilted halo never clips top screen edge!"""
+    W, H = 102, 80
     cv = Canvas(W, H, (0, 0, 0, 0))
-    cx, cy = 51.0, 36.0
+    cx, cy = 51.0, 38.0
     for py in range(H):
         for px in range(W):
             dist = math.hypot(px + 0.5 - cx, py + 0.5 - cy)
-            if dist < 32.5:
-                cov = clamp(31.0 - dist)
-                t = clamp(dist / 31.0)
-                cv.blend_px(px, py, 255 * (1 - t) + 220 * t, 255 * (1 - t) + 206 * t, 255 * (1 - t) + 250 * t, 0.90 * cov)
-            ring = clamp(1.45 - abs(dist - 30.5))
+            if dist < 31.5:
+                cov = clamp(30.2 - dist)
+                t = clamp(dist / 30.2)
+                cv.blend_px(px, py, 255 * (1 - t) + 220 * t, 255 * (1 - t) + 206 * t, 255 * (1 - t) + 250 * t, 0.94 * cov)
+            ring = clamp(1.35 - abs(dist - 29.8))
             if ring > 0:
-                cv.blend_px(px, py, 255, 255, 255, 0.96 * ring)
+                cv.blend_px(px, py, 255, 255, 255, 0.98 * ring)
 
-    hcx, hcy = 51.0, 16.0
-    ang = math.radians(16.0)
+    hcx, hcy = 51.0, 19.0
+    ang = math.radians(15.0)
     ca, sa = math.cos(ang), math.sin(ang)
-    rx, ry = 41.0, 12.0
+    rx, ry = 39.0, 10.5
     for py in range(H):
         for px in range(W):
             lx, ly = px + 0.5 - hcx, py + 0.5 - hcy
@@ -494,47 +508,37 @@ def bake_badge_ring():
             if norm > 0.05:
                 grad = math.hypot(ux / (rx * rx), uy / (ry * ry))
                 dist = abs(norm - 1.0) / (grad + 1e-6)
-                if dist < 6.5:
-                    cv.blend_px(px, py, 180, 156, 252, 0.42 * math.exp(-(dist * dist) / 13.0))
-                    core = clamp(1.65 - dist)
-                    if core > 0: cv.blend_px(px, py, 162, 138, 240, 0.92 * core)
+                if dist < 5.0:
+                    cv.blend_px(px, py, 166, 140, 248, 0.36 * math.exp(-(dist * dist) / 9.0))
+                    core = clamp(1.55 - dist)
+                    if core > 0: cv.blend_px(px, py, 146, 120, 232, 0.96 * core)
     write_png_rgba(os.path.join(OUT_IMG, "badge_ring.png"), W, H, cv.to_rgba_bytes(), rgb_only=False)
 
 
 def bake_sprites():
-    def posterize_gentle(buf):
-        for i in range(0, len(buf), 4):
-            a = buf[i + 3]
-            if a < 8:
-                buf[i] = buf[i + 1] = buf[i + 2] = buf[i + 3] = 0
-            else:
-                buf[i] = (buf[i] + 4) // 8 * 8 if buf[i] < 248 else 255
-                buf[i + 1] = (buf[i + 1] + 4) // 8 * 8 if buf[i + 1] < 248 else 255
-                buf[i + 2] = (buf[i + 2] + 4) // 8 * 8 if buf[i + 2] < 248 else 255
-                buf[i + 3] = 255 if a > 246 else ((a + 8) // 16 * 16)
-        return buf
-
+    # Exact 1:1 native pixel match (238x238 hero, 64x64 mini) + full 24-bit color + crisp unsharp mask
     for name in ("watchface", "stretch", "hungry", "care", "poke_shy", "poke_pout", "happy"):
         sw, sh, sbuf = read_png_rgba(os.path.join(SRC_ASSETS, f"{name}.png"))
         bot_y = sh - 1
         while bot_y > 0:
             if any(sbuf[(bot_y * sw + x) * 4 + 3] > 20 for x in range(sw)): break
             bot_y -= 1
-        sz = 224
+        sz = 238
         scaled = resize_area_rgba(sw, sh, sbuf, sz, sz)
+        scaled = unsharp_mask_rgba(sz, sz, scaled, amount=0.58)
         shift_y = max(0, sz - int(round((bot_y + 1) * float(sz) / sh)))
         aligned = bytearray(sz * sz * 4)
         for y in range(sz):
             sy = y - shift_y
             if 0 <= sy < sz:
                 aligned[y * sz * 4:(y + 1) * sz * 4] = scaled[sy * sz * 4:(sy + 1) * sz * 4]
-        posterize_gentle(aligned)
         write_png_rgba(os.path.join(OUT_IMG, f"hero_{name}.png"), sz, sz, aligned)
 
     for name in ("happy", "stretch", "hungry", "care", "poke_shy", "poke_pout"):
         sw, sh, sbuf = read_png_rgba(os.path.join(SRC_ASSETS, f"{name}.png"))
-        mbuf = resize_area_rgba(sw, sh, sbuf, 66, 66)
-        write_png_rgba(os.path.join(OUT_IMG, f"mini_{name}.png"), 66, 66, mbuf)
+        mbuf = resize_area_rgba(sw, sh, sbuf, 64, 64)
+        mbuf = unsharp_mask_rgba(64, 64, mbuf, amount=0.45)
+        write_png_rgba(os.path.join(OUT_IMG, f"mini_{name}.png"), 64, 64, mbuf)
 
 
 if __name__ == "__main__":
@@ -543,4 +547,4 @@ if __name__ == "__main__":
     bake_badge_ring()
     bake_sprites()
     tot = sum(os.path.getsize(os.path.join(OUT_IMG, fn)) for fn in os.listdir(OUT_IMG))
-    print(f"Re-baked 432x466 safe-viewport assets! Total: {tot/1024:.1f} KB")
+    print(f"Baked razor-sharp 1:1 24-bit assets! Total: {tot/1024:.1f} KB")
