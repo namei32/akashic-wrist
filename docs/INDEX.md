@@ -23,6 +23,7 @@
 | [writing-rules.md](writing-rules.md) | 文档分区、条款写法与修改联动纪律 |
 | [decisions/README.md](decisions/README.md) | 为什么这样做、为什么不选另一方案、重议前提 |
 | [design/](design/) | 像素规范、状态机、通信契约、插件集成、主动联动与验证计划 |
+| [spark/](spark/) | 尚未拍板的探索性构想与多维联动灵感草案（成熟项再转正进 `design/`） |
 | [templates/](templates/) | 跨 AI 上下文交接骨架（按需使用，不是每次必填表） |
 
 ## 3. 按行为选择阅读路径
