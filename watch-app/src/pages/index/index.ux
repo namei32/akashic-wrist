@@ -1,6 +1,6 @@
 <template>
   <div class="page-root">
-    <image class="bg-layer" src="/common/img/bg_skeleton.png" />
+    <image class="bg-layer" src="/common/img/bg_v6.png" />
 
     <!-- 破框中央主立绘（246x246 1:1 贴纸白边极锐版，点击可戳互动） -->
     <image
@@ -96,81 +96,59 @@
 <script>
 import battery from '@system.battery'
 import vibrator from '@system.vibrator'
+import fetch from '@system.fetch'
+import storage from '@system.storage'
+import file from '@system.file'
+import { API_BASE, WRIST_TOKEN } from '../../common/local_secret'
 
 const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const CACHE_KEY = 'akashic_wrist_sprite_v1'
+const BRIDGE_URI = 'internal://files/sprite_state.json'
 
-const SCENES = [
-  {
-    key: 'normal',
-    hero: '/common/img/hero_watchface.png',
-    mini: '/common/img/mini_happy.png',
-    care: '午安呀,记得喝水',
-    mood: '开心啦',
-    face: '(*^_^*)',
-    hr: '72',
-    step: '4820',
-    sit: '42m',
-    water: '85%'
-  },
-  {
-    key: 'stretch',
-    hero: '/common/img/hero_stretch.png',
-    mini: '/common/img/mini_stretch.png',
-    care: '坐太久啦,动一动',
-    mood: '伸懒腰',
-    face: '(=^.^=)',
-    hr: '76',
-    step: '3910',
-    sit: '78m',
-    water: '60%'
-  },
-  {
-    key: 'hungry',
-    hero: '/common/img/hero_hungry.png',
-    mini: '/common/img/mini_hungry.png',
-    care: '饭点啦,点饿了找饭',
-    mood: '馋馋啦',
-    face: '(>w<)',
-    hr: '74',
-    step: '5140',
-    sit: '35m',
-    water: '70%'
-  },
-  {
-    key: 'care',
-    hero: '/common/img/hero_care.png',
-    mini: '/common/img/mini_care.png',
-    care: '早点休息,别太晚睡',
-    mood: '陪着你',
-    face: '(^_~)',
-    hr: '65',
-    step: '6840',
-    sit: '18m',
-    water: '90%'
-  }
-]
+const MOOD_ASSETS = {
+  daily_accompany: { hero: '/common/img/hero_watchface.png', mini: '/common/img/mini_happy.png' },
+  happy:           { hero: '/common/img/hero_happy.png',     mini: '/common/img/mini_happy.png' },
+  stretch:         { hero: '/common/img/hero_stretch.png',   mini: '/common/img/mini_stretch.png' },
+  hungry:          { hero: '/common/img/hero_hungry.png',    mini: '/common/img/mini_hungry.png' },
+  care:            { hero: '/common/img/hero_care.png',      mini: '/common/img/mini_care.png' },
+  poke_shy:        { hero: '/common/img/hero_poke_shy.png',  mini: '/common/img/mini_poke_shy.png' },
+  poke_pout:       { hero: '/common/img/hero_poke_pout.png', mini: '/common/img/mini_poke_pout.png' }
+}
+
+const DEFAULT_SPRITE = {
+  mood: 'daily_accompany',
+  greet: '在陪着你呀,记得喝水',
+  mood_label: '陪伴中',
+  face: '(*^_^*)',
+  metrics: { hr_bpm: null, steps: null, sit_minutes: null, vitality_pct: null, status: 'unavailable' },
+  unread_count: 0,
+  reminders: []
+}
 
 export default {
   private: {
-    sceneIdx: 0,
     pokeCount: 0,
     pokeTimer: null,
     clockTimer: null,
-    heroSrc: SCENES[0].hero,
-    miniSrc: SCENES[0].mini,
-    careMsg: SCENES[0].care,
-    moodTitle: SCENES[0].mood,
-    moodFace: SCENES[0].face,
-    hrVal: SCENES[0].hr,
-    stepVal: SCENES[0].step,
-    sitVal: SCENES[0].sit,
-    waterVal: SCENES[0].water,
+    syncTimer: null,
+    syncing: false,
+    lastSprite: null,
+    reminders: [],
+    heroSrc: MOOD_ASSETS.daily_accompany.hero,
+    miniSrc: MOOD_ASSETS.daily_accompany.mini,
+    careMsg: DEFAULT_SPRITE.greet,
+    moodTitle: DEFAULT_SPRITE.mood_label,
+    moodFace: DEFAULT_SPRITE.face,
+    hrVal: '--',
+    stepVal: '--',
+    sitVal: '--',
+    waterVal: '--',
     batteryPct: 86,
     timeStr: '12:30',
     secStr: '00',
     weekdayStr: '周二',
     dateStr: '12月08日',
-    remindCount: 1,
+    remindCount: 0,
     modalMode: '',
     modalTitle: '',
     modalDesc: '',
@@ -181,20 +159,25 @@ export default {
   onInit() {
     this.updateClock()
     this.readBattery()
+    this.loadCachedSprite()
   },
 
   onShow() {
     this.updateClock()
     this.readBattery()
     this.startClock()
+    this.fetchSprite()
+    this.startSyncLoop()
   },
 
   onHide() {
     this.stopClock()
+    this.stopSyncLoop()
   },
 
   onDestroy() {
     this.stopClock()
+    this.stopSyncLoop()
     if (this.pokeTimer) {
       clearTimeout(this.pokeTimer)
       this.pokeTimer = null
@@ -212,6 +195,20 @@ export default {
     if (this.clockTimer) {
       clearInterval(this.clockTimer)
       this.clockTimer = null
+    }
+  },
+
+  startSyncLoop() {
+    this.stopSyncLoop()
+    this.syncTimer = setInterval(() => {
+      this.fetchSprite()
+    }, 60000)
+  },
+
+  stopSyncLoop() {
+    if (this.syncTimer) {
+      clearInterval(this.syncTimer)
+      this.syncTimer = null
     }
   },
 
@@ -246,18 +243,143 @@ export default {
     } catch (e) {}
   },
 
-  applyScene(idx) {
-    const s = SCENES[idx % SCENES.length]
-    this.sceneIdx = idx % SCENES.length
-    this.heroSrc = s.hero
-    this.miniSrc = s.mini
-    this.careMsg = s.care
-    this.moodTitle = s.mood
-    this.moodFace = s.face
-    this.hrVal = s.hr
-    this.stepVal = s.step
-    this.sitVal = s.sit
-    this.waterVal = s.water
+  makeActionId(prefix) {
+    const rnd = Math.floor(Math.random() * 9000 + 1000)
+    return prefix + '_' + Date.now() + '_' + rnd
+  },
+
+  applySprite(data) {
+    if (!data || typeof data !== 'object') return
+    this.lastSprite = data
+    const moodKey = data.mood && MOOD_ASSETS[data.mood] ? data.mood : 'daily_accompany'
+    const assets = MOOD_ASSETS[moodKey]
+    this.heroSrc = assets.hero
+    this.miniSrc = assets.mini
+    if (data.greet) this.careMsg = String(data.greet)
+    if (data.mood_label) this.moodTitle = String(data.mood_label)
+    if (data.face) this.moodFace = String(data.face)
+
+    const m = data.metrics && typeof data.metrics === 'object' ? data.metrics : null
+    if (m && m.status === 'fresh') {
+      this.hrVal = m.hr_bpm !== null && m.hr_bpm !== undefined ? String(m.hr_bpm) : '--'
+      this.stepVal = m.steps !== null && m.steps !== undefined ? String(m.steps) : '--'
+      this.sitVal = m.sit_minutes !== null && m.sit_minutes !== undefined ? (String(m.sit_minutes) + 'm') : '--'
+      this.waterVal = m.vitality_pct !== null && m.vitality_pct !== undefined ? (String(m.vitality_pct) + '%') : '--'
+    } else {
+      this.hrVal = '--'
+      this.stepVal = '--'
+      this.sitVal = '--'
+      this.waterVal = '--'
+    }
+
+    const rems = Array.isArray(data.reminders) ? data.reminders : []
+    this.reminders = rems
+    this.remindCount = typeof data.unread_count === 'number' ? data.unread_count : rems.length
+  },
+
+  loadCachedSprite() {
+    try {
+      storage.get({
+        key: CACHE_KEY,
+        success: (val) => {
+          if (!val) return
+          try {
+            const parsed = JSON.parse(val)
+            this.applySprite(parsed)
+          } catch (e) {}
+        },
+        fail: () => {}
+      })
+    } catch (e) {}
+  },
+
+  saveCachedSprite(data) {
+    let serialized = ''
+    try {
+      serialized = JSON.stringify(data)
+    } catch (e) {
+      return
+    }
+    try {
+      storage.set({ key: CACHE_KEY, value: serialized, success: () => {}, fail: () => {} })
+    } catch (e) {}
+    // 同步落盘本地 JSON，供后续 Lua 门面表盘跨层读取（SG-3B）
+    try {
+      file.writeText({ uri: BRIDGE_URI, text: serialized, success: () => {}, fail: () => {} })
+    } catch (e) {}
+  },
+
+  fetchSprite() {
+    if (this.syncing || !API_BASE || !WRIST_TOKEN) return
+    this.syncing = true
+    try {
+      fetch.fetch({
+        url: API_BASE + '/sprite',
+        method: 'GET',
+        header: {
+          Authorization: 'Bearer ' + WRIST_TOKEN
+        },
+        responseType: 'text',
+        success: (res) => {
+          this.syncing = false
+          if (res && res.code === 200 && res.data) {
+            try {
+              const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+              this.applySprite(parsed)
+              this.saveCachedSprite(parsed)
+            } catch (e) {}
+          }
+        },
+        fail: () => {
+          this.syncing = false
+        }
+      })
+    } catch (e) {
+      this.syncing = false
+    }
+  },
+
+  sendAction(actionName, payload, actionId, retriesLeft) {
+    if (!API_BASE || !WRIST_TOKEN) return
+    const body = JSON.stringify({
+      action_id: actionId,
+      action: actionName,
+      client_ts: Date.now(),
+      payload: payload || {}
+    })
+    try {
+      fetch.fetch({
+        url: API_BASE + '/action',
+        method: 'POST',
+        header: {
+          Authorization: 'Bearer ' + WRIST_TOKEN,
+          'Content-Type': 'application/json'
+        },
+        data: body,
+        responseType: 'text',
+        success: (res) => {
+          if (res && res.code === 200 && res.data) {
+            try {
+              const ack = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+              if (ack && ack.ack_title) {
+                this.careMsg = String(ack.ack_title)
+              }
+            } catch (e) {}
+          } else if (res && res.code >= 500 && retriesLeft > 0) {
+            setTimeout(() => {
+              this.sendAction(actionName, payload, actionId, retriesLeft - 1)
+            }, 800)
+          }
+        },
+        fail: () => {
+          if (retriesLeft > 0) {
+            setTimeout(() => {
+              this.sendAction(actionName, payload, actionId, retriesLeft - 1)
+            }, 800)
+          }
+        }
+      })
+    } catch (e) {}
   },
 
   onCycleScene() {
@@ -266,7 +388,7 @@ export default {
       this.pokeTimer = null
     }
     this.buzz()
-    this.applyScene(this.sceneIdx + 1)
+    this.fetchSprite()
   },
 
   onPokeHero() {
@@ -274,20 +396,20 @@ export default {
     this.pokeCount += 1
     if (this.pokeTimer) clearTimeout(this.pokeTimer)
     if (this.pokeCount % 2 === 1) {
-      this.heroSrc = '/common/img/hero_poke_shy.png'
-      this.miniSrc = '/common/img/mini_poke_shy.png'
+      this.heroSrc = MOOD_ASSETS.poke_shy.hero
+      this.miniSrc = MOOD_ASSETS.poke_shy.mini
       this.moodTitle = '害羞啦'
       this.moodFace = '(*////*)'
       this.careMsg = '别戳啦,我在呢~'
     } else {
-      this.heroSrc = '/common/img/hero_poke_pout.png'
-      this.miniSrc = '/common/img/mini_poke_pout.png'
+      this.heroSrc = MOOD_ASSETS.poke_pout.hero
+      this.miniSrc = MOOD_ASSETS.poke_pout.mini
       this.moodTitle = '鼓脸气气'
       this.moodFace = '(>_<)'
       this.careMsg = '再戳我就不提醒你啦'
     }
     this.pokeTimer = setTimeout(() => {
-      this.applyScene(this.sceneIdx)
+      this.applySprite(this.lastSprite || DEFAULT_SPRITE)
       this.pokeTimer = null
     }, 3000)
   },
@@ -295,28 +417,43 @@ export default {
   onOpenEat() {
     this.buzz()
     this.modalMode = 'eat'
-    this.modalImg = '/common/img/hero_hungry.png'
+    this.modalImg = MOOD_ASSETS.hungry.hero
     this.modalTitle = '饿啦? 帮你挑饭!'
-    this.modalDesc = '15元内清淡比价 · 只加购物车不付款 (联网接入后触发)'
+    this.modalDesc = '15元内清淡比价 · 只加购物车绝不代点付款'
     this.modalBtn = '让啾啾去挑'
   },
 
   onOpenRemind() {
     this.buzz()
     this.modalMode = 'remind'
-    this.modalImg = '/common/img/hero_care.png'
-    this.modalTitle = '啾啾的提醒'
-    this.modalDesc = '17:30 记得吃晚饭 · 久坐超1小时记得起身接杯水~'
-    this.modalBtn = '知道啦'
+    this.modalImg = MOOD_ASSETS.care.hero
+    if (this.reminders && this.reminders.length > 0) {
+      const top = this.reminders[0]
+      this.modalTitle = (top.at ? top.at + ' ' : '') + (top.title || '啾啾的提醒')
+      this.modalDesc = top.summary || '记得看看主会话消息哦~'
+      this.modalBtn = '知道啦'
+    } else {
+      this.modalTitle = '啾啾的提醒'
+      this.modalDesc = '暂时没有未读提醒，安心忙你的就好~'
+      this.modalBtn = '好哒'
+    }
   },
 
   onConfirmModal() {
     this.buzz()
     if (this.modalMode === 'eat') {
-      this.careMsg = '收到! 啾啾记下啦'
+      const aid = this.makeActionId('eat')
+      this.careMsg = '收到,这就去挑饭'
+      this.sendAction('hungry_order', {}, aid, 1)
     } else if (this.modalMode === 'remind') {
-      this.remindCount = 0
-      this.careMsg = '提醒已看,真乖~'
+      if (this.reminders && this.reminders.length > 0) {
+        const ids = this.reminders.map((r) => r.id).filter(Boolean)
+        const aid = this.makeActionId('ack')
+        this.remindCount = 0
+        this.reminders = []
+        this.careMsg = '提醒已看,真乖~'
+        this.sendAction('ack_reminders', { reminder_ids: ids }, aid, 1)
+      }
     }
     this.modalMode = ''
   },

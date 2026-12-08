@@ -1,8 +1,8 @@
 {
   "package": "com.akashic.wrist",
   "name": "啾啾手表",
-  "versionName": "0.2.2",
-  "versionCode": 5,
+  "versionName": "0.3.0",
+  "versionCode": 6,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [
@@ -17,6 +17,9 @@
     },
     {
       "name": "system.storage"
+    },
+    {
+      "name": "system.file"
     },
     {
       "name": "system.device"

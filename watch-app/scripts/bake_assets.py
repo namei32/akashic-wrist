@@ -654,7 +654,7 @@ def bake_bg_skeleton():
         shadow_rgba=(60, 44, 114, 0.16)
     )
 
-    write_png_rgba(os.path.join(OUT_IMG, "bg_skeleton.png"), W, H, cv.to_rgba_bytes(), rgb_only=True)
+    write_png_rgba(os.path.join(OUT_IMG, "bg_v6.png"), W, H, cv.to_rgba_bytes(), rgb_only=True)
 
 
 def bake_time_frost():
