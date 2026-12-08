@@ -2,23 +2,19 @@
 
 本文件只记录当前尚未完成或受阻的事项；一项工作完成并验收后立即删除，不保留“已完成”流水账。
 
-## 1. `SG-3B`：Lua 表盘跨层读取与入口实测（阻塞 `0001` 双层方案转正）
+## 1. Layer 1 正式 Lua 门面表盘 + `activity` 一键直拉快应用 + 白线稿 AOD
 
-- **背景**：`SG-3` 快应用视觉与清晰度已于 2026-12-08 在 REDMI Watch 6 真机完成多轮精修并验收通过（`v0.2.2`，满屏 `432×514` 深星夜高对比 + 瓷白硬边 + 独立健康图标 Flex 对齐）；同期调研证实米坛「小程序表盘」本质为 NuttX + LVGL + Lua 表盘，**不可直接联网**，需走「Lua 表盘 + 快应用」双层方案。
-- **目标**：构建最小 Lua 表盘探针（`.bin`/`.face`）安装到 REDMI Watch 6 固件 `3.100.043`，实测两项关键能力：
-  1. Lua 表盘能否通过 `io.open("//data/quickapp/files/com.akashic.wrist/...", "r")` 读取快应用写入的本地状态 JSON；
-  2. 表盘触摸交互能否直接拉起 `com.akashic.wrist` 快应用，并记录真实切入耗时与返回系统手势体验。
-- **验收边界**：将实测结论回填至 [05 硬件与验证](design/05-hardware-toolchain-and-verification.md) 与 [0001 双层形态](decisions/0001-dual-layer-watchface-and-quickapp.md)，并将 `0001` 转为 `accepted`。
+- **背景**：2026-12-08 已在 REDMI Watch 6 真机连续打通：`v0.3.0` 快应用与 `wrist@local v0.2.0`（`programmatic.v1` 即时触发）双向端云联调、以及 `SG-3B` Lua 表盘跨层读取 `sprite_state.json`（`FS: OK` + 探测到原生 `require("activity")` 模块）；[0001 双层形态](decisions/0001-dual-layer-watchface-and-quickapp.md) 已转正为 `accepted`。
+- **目标**：
+  1. 在 Lua 表盘中按 [01 视觉规范](design/01-visual-and-asset-spec.md) 1:1 落地正式星夜瓷白优香风门面（直读 `com.akashic.wrist` 落盘的 `sprite_state.json` 展示动态问候、心情、表情切图与未读提醒角标，同时用 `dataman` 实时显示真机心率/步数/电量/时间）；
+  2. 验证 `require("activity")` 导出方法，实现点击门面快捷区一键拉起 `com.akashic.wrist` 快应用；
+  3. 配套纯黑底淡紫白线稿低功耗息屏（AOD）。
+- **验收边界**：真机抬腕秒显同步状态、原生左右滑/下滑通知/上滑控制中心完好、点快捷区顺畅进入快应用且息屏 AOD 正常显示。
 
-## 2. `SG-2`：小米健康云体征延迟与分桶粒度实测（阻塞 `mi_health` 阈值定稿）
+## 2. `SG-2`：小米健康云体征延迟与分桶粒度实测 & `mi_health` 插件实现（阻塞 `0004` 健康阈值转正）
 
-- **目标**：导入国行小米账号只读凭据，在日常佩戴下运行 `spikes/mi_health_probe.py`，实测 REDMI Watch 6 同步至 `hlth.io.mi.com` 的真实延迟、心率/步数时间桶粒度及睡眠报告产出时机。
+- **目标**：导入国行小米账号只读凭据，运行 `spikes/mi_health_probe.py` 实测 REDMI Watch 6 同步至 `hlth.io.mi.com` 的延迟、时间桶粒度与睡眠报告产出时机；随后在 `/home/namei/akashic-worktrees/wrist-plugins`（分支 `codex/wrist-plugins`）实现 `mi_health` 插件并注册 `USER_INFORMATION`，接入 `wrist@local` 展示真实体征。
 - **验收边界**：
-  - 拿到连续观测样本（至少覆盖一次静坐→起身、一次步数增长与一次睡眠记录查询），明确 `stale_after` 分钟数与久坐判定窗口。
-  - 将实测数据回填至 [05 硬件与验证](design/05-hardware-toolchain-and-verification.md) 与 [0004 网络与插件契约](decisions/0004-network-topology-and-plugin-contracts.md)，并将 `0004` 中待验证项转正。
+  - 确定 `stale_after` 分钟数与久坐判定窗口，回填 [05 硬件与验证](design/05-hardware-toolchain-and-verification.md) 与 [0004 网络与插件契约](decisions/0004-network-topology-and-plugin-contracts.md) 并转正 `0004`；
+  - `wrist@local` 经 `USER_INFORMATION_READ` 拉到新鲜体征并在手表 2×2 健康卡显示真实心率/步数/久坐/活力。
 - **接手限制**：需要用户提供或协助提取本机小米健康账号只读凭据（本地 `0600` 存放，严禁入库）。
-
-## 3. `wrist` 与 `mi_health` 服务端插件 MVP 实现（可与 `SG-3B` 并行启动，阈值待 `SG-2` 定稿）
-
-- **目标**：在 `/home/namei/akashic-worktrees/wrist-plugins`（分支 `codex/wrist-plugins`）按 [03 端云协议](design/03-watch-server-protocol.md) 与 [04 Akashic 插件联动](design/04-akashic-plugin-integration.md) 实现双插件、本地 UDS 窄监听入口及“饿了”快捷触发闭环，并接入 `watch-app` 真机 `@system.fetch` 联调。
-- **验收边界**：隔离实例下通过 `GET /healthz`、`GET /sprite`（含到期回退与 `< 2 KiB` 载荷检查）、`POST /action`（含幂等去重与 401 鉴权拦截），并真机联调触发一次外卖比价（只加购物车）。
