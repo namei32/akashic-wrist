@@ -416,6 +416,47 @@ def draw_health_icons(cv):
             if cov > 0: cv.blend_px(px, py, *c_wat, cov)
 
 
+
+
+def bake_health_icons():
+    """Export 4 standalone crisp 18x18 RGBA icons so index.ux flex-row aligns icon & text identically on simulator and real Watch 6."""
+    S = 18
+    # 1. Heart
+    cv = Canvas(S, S)
+    draw_crisp_heart(cv, 9.0, 9.5, 5.8, 232, 74, 102, 1.0)
+    write_png_rgba(os.path.join(OUT_IMG, "ic_heart.png"), S, S, cv.to_rgba_bytes(), rgb_only=False)
+
+    # 2. Steps
+    cv = Canvas(S, S)
+    c_step = (92, 74, 198)
+    draw_circle_aa(cv, 6.2, 7.2, 3.0, *c_step, 1.0)
+    draw_circle_aa(cv, 6.2, 13.0, 2.0, *c_step, 1.0)
+    draw_circle_aa(cv, 12.2, 5.4, 3.0, *c_step, 1.0)
+    draw_circle_aa(cv, 12.2, 11.2, 2.0, *c_step, 1.0)
+    write_png_rgba(os.path.join(OUT_IMG, "ic_step.png"), S, S, cv.to_rgba_bytes(), rgb_only=False)
+
+    # 3. Sit clock
+    cv = Canvas(S, S)
+    c_clk = (66, 52, 134)
+    draw_circle_aa(cv, 9.0, 9.0, 6.6, *c_clk, 1.0, stroke=2.0)
+    draw_line_aa(cv, 9.0, 9.0, 9.0, 4.8, 2.0, *c_clk, 1.0)
+    draw_line_aa(cv, 9.0, 9.0, 12.6, 11.0, 2.0, *c_clk, 1.0)
+    write_png_rgba(os.path.join(OUT_IMG, "ic_clock.png"), S, S, cv.to_rgba_bytes(), rgb_only=False)
+
+    # 4. Water drop
+    cv = Canvas(S, S)
+    c_wat = (56, 148, 232)
+    cx, cy = 9.0, 11.2
+    for py in range(S):
+        for px in range(S):
+            dx, dy = px + 0.5 - cx, py + 0.5 - cy
+            d = (math.hypot(dx, dy) - 5.2) if dy >= 0 else (math.hypot(dx, dy + 8.0) if dy < -8.0 else abs(dx) - 5.2 * (1.0 - clamp(-dy / 8.0)))
+            cov = clamp(0.6 - d)
+            if cov > 0:
+                cv.blend_px(px, py, *c_wat, cov)
+    write_png_rgba(os.path.join(OUT_IMG, "ic_water.png"), S, S, cv.to_rgba_bytes(), rgb_only=False)
+
+
 def draw_shortcut_tiles(cv):
     """Crisp saturated dual shortcut tiles inside card (x:222, y:408, w:180, h:86)."""
     def eat_grad(u, v, px, py):
@@ -603,7 +644,7 @@ def bake_bg_skeleton():
         for px in range(44, 196):
             cv.blend_px(px, py, 198, 184, 238, 0.90 if py == 421 else 0.45)
 
-    draw_health_icons(cv)
+    # Health icons exported standalone for true flex vertical-center alignment on real Watch 6
     draw_shortcut_tiles(cv)
 
     # Subtle crisp bottom pill at y=503 (inside 514px screen!)
@@ -701,5 +742,6 @@ if __name__ == "__main__":
     bake_time_frost()
     bake_badge_ring()
     bake_sprites()
+    bake_health_icons()
     tot = sum(os.path.getsize(os.path.join(OUT_IMG, fn)) for fn in os.listdir(OUT_IMG))
     print(f"Baked v0.2.0 432x514 ultra-crisp assets! Total: {tot/1024:.1f} KB")

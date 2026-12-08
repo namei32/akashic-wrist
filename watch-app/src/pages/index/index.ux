@@ -44,11 +44,29 @@
       <text class="sec-val">{{secStr}}S</text>
     </div>
 
-    <!-- 右中：2x2 身体数据（高对比深墨紫） -->
-    <text class="metric-val m-hr">{{hrVal}}</text>
-    <text class="metric-val m-step">{{stepVal}}</text>
-    <text class="metric-val m-sit">{{sitVal}}</text>
-    <text class="metric-val m-water">{{waterVal}}</text>
+    <!-- 右中：2x2 身体数据（独立图标 + Flex 垂直居中，真机永不错位） -->
+    <div class="health-grid">
+      <div class="health-row">
+        <div class="health-cell">
+          <image class="h-ic" src="/common/img/ic_heart.png" />
+          <text class="metric-val">{{hrVal}}</text>
+        </div>
+        <div class="health-cell">
+          <image class="h-ic" src="/common/img/ic_step.png" />
+          <text class="metric-val">{{stepVal}}</text>
+        </div>
+      </div>
+      <div class="health-row">
+        <div class="health-cell">
+          <image class="h-ic" src="/common/img/ic_clock.png" />
+          <text class="metric-val">{{sitVal}}</text>
+        </div>
+        <div class="health-cell">
+          <image class="h-ic" src="/common/img/ic_water.png" />
+          <text class="metric-val">{{waterVal}}</text>
+        </div>
+      </div>
+    </div>
 
     <!-- 右下双快捷按钮（饿了 / 提醒） -->
     <div class="tile-hit tile-eat" onclick="onOpenEat">
@@ -480,18 +498,46 @@ export default {
   color: #46328a;
 }
 
-/* 右中 2x2 身体数据 */
-.metric-val {
+/* 右中 2x2 身体数据（Flex 行内垂直居中，彻底消除图标文字错位） */
+.health-grid {
   position: absolute;
+  left: 222px;
+  top: 330px;
+  width: 180px;
+  height: 70px;
+  padding-left: 14px;
+  padding-right: 10px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  flex-direction: column;
+  justify-content: space-around;
+}
+
+.health-row {
+  width: 156px;
+  height: 26px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.health-cell {
+  width: 78px;
+  height: 26px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.h-ic {
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+}
+
+.metric-val {
   font-size: 17px;
   font-weight: bold;
   color: #180e36;
 }
-
-.m-hr { left: 262px; top: 338px; width: 56px; }
-.m-step { left: 346px; top: 338px; width: 56px; }
-.m-sit { left: 262px; top: 370px; width: 56px; }
-.m-water { left: 346px; top: 370px; width: 56px; }
 
 /* 右下双快捷按钮 */
 .tile-hit {
