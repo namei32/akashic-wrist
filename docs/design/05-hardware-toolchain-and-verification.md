@@ -1,6 +1,6 @@
 # 05 · 硬件实测基线、工具链铁律与验证计划
 
-- 对应决策：[0001 双层形态](../decisions/0001-dual-layer-watchface-and-quickapp.md)、[0004 网络与插件契约](../decisions/0004-network-topology-and-plugin-contracts.md)
+- 对应决策：[0001 双层形态](../decisions/0001-dual-layer-watchface-and-quickapp.md)、[0002 统一角色与视觉规范](../decisions/0002-unified-character-and-glass-ui.md)、[0004 网络与插件契约](../decisions/0004-network-topology-and-plugin-contracts.md)
 - 关联条款：WBK-003、TST-001～TST-003
 
 ## 1. 事实状态矩阵（已实测 / 外部线索 / 未知边界）
@@ -9,12 +9,13 @@
 
 | 项目 | 实测结论 | 验证日期与证据来源 |
 |---|---|---|
-| 目标真机与屏幕 | REDMI Watch 6，Xiaomi Vela OS，固件 `3.100.043`，屏幕 `432 × 514 px` | 2026-12-07，`SG-1` 真机实测 |
-| 构建工具链锁定 | 必须锁定 `aiot-toolkit@1.1.4`（输出 `component: false`）且 `manifest.json` 设 `debug: false`；`aiot-toolkit@2.0.5` 默认 `component: true` 在 Vela 5.0 模拟器与真机均会卡死 `wait render_.sem` 不出画面 | 2026-12-07，`SG-1` `spikes/watch-ping/` |
-| 模拟器探针 | 官方模拟器 `vela-miwear-watch-5.0`（`redmi_watch` 432×514）`onReady()` 自动双探针通过：`GET` 200（307ms）、`Bearer POST` 200（101ms），纯 ASCII 颜文字无缺字 | 2026-12-07，`SG-1` |
-| 真机网络通路 | 手表经手机蓝牙 TUN 联网时，访问 `*.ts.net` 会走手机公网 DNS 得 `NXDOMAIN`（`@system.fetch` 报 `code=300`）；改走 Tailnet IPv4 `http://100.98.48.39:2237` + Windows `tailscale serve --tcp=2237`（`tailnet only`）经 WireGuard `tun1` 加密可达 | 2026-12-07 23:24，`SG-1` 真机 `com.akashic.wrist.probe.release.0.1.2.rpk`（8.6 KB）命中 `GET /healthz` 200 与 `POST /sprite/ping` 200（Bearer 验权落盘 `bytes=67`） |
-| 侧载蓝牙互斥 | 经 AstroBox 侧载 `.rpk` 后，AstroBox 会抢占手表蓝牙通道导致「小米运动健康」报 `errorCode: 2011` 断网；退出 AstroBox 后台进程待「小米运动健康」重连后恢复正常 | 2026-12-07，`SG-1` 真机排障 |
-| 模拟器可视高度与自动截屏 | 官方 `vela-miwear-watch-5.0` 镜像屏幕底部 `y=466..513` 保留 48px 系统导航区，快应用安全可视高度为 `432 × 466 px`；经隔离 `.emu-tools`（`@aiot-toolkit/emulator@2.0.5`）可全自动启动、推包、模拟点击并 gRPC 抓屏；物理真机固件不支持蓝牙远程抓屏 | 2026-12-08，`SG-3` 模拟器实测（`sg3_home.png` / `sg3_eat_modal.png`） |
+| 目标真机与满屏可视区 | REDMI Watch 6，Xiaomi Vela OS，固件 `3.100.043`，**物理真机无模拟器底部 48px 导航黑条，快应用为完整 `432 × 514 px` 满屏**；官方 `Vela_Miwear5` 模拟器底部 `y=466..513` 存在 48px 虚拟导航黑条，自动化验收图须拼补底边与 R=66 表壳圆角预览 | 2026-12-08，`SG-3` 真机实拍（`v0.1.1 → v0.2.1`） |
+| 构建与模拟器工具链隔离 | 编译必须锁定 `aiot-toolkit@1.1.4`（输出 `component: false`）且 `manifest.json` 设 `debug: false`；`aiot-toolkit@2.0.5` 默认 `component: true` 在 Vela 5.0 模拟器与真机均会卡死 `wait render_.sem`。`@aiot-toolkit/emulator@2.0.5` 与 `@miwt/adb` 物理隔离在 `watch-app/.emu-tools/`，经 `ship_rpk.sh` 实现无人值守编包、推包、模拟点击与 gRPC 抓屏 | 2026-12-07～08，`SG-1` / `SG-3`（提交 `0e37498`） |
+| 清晰度与图标基线对齐 | 24-bit 真彩预烘焙（严禁 5-bit 减色）+ 深星夜高对比底 + 瓷白硬边卡 + 2.2px 角色贴纸白边真机清晰度过关；真机 MiSans 与模拟器存在 2–3px 垂直基线差，将 2×2 健康图标改为独立 `18×18` RGBA PNG + Flex `align-items: center` 可彻底根治错位 | 2026-12-08，`SG-3` 真机实拍与 `v0.2.1` / `v0.2.2`（提交 `13423d2`） |
+| 真机网络通路 | 手表经手机蓝牙 TUN 联网时，访问 `*.ts.net` 会走手机公网 DNS 得 `NXDOMAIN`（`@system.fetch` 报 `code=300`）；改走 Tailnet IPv4 `http://100.98.48.39:2237` + Windows `tailscale serve --tcp=2237`（`tailnet only`）经 WireGuard `tun1` 加密可达 | 2026-12-07 23:24，`SG-1` 真机 `0.1.2.rpk` 命中 `GET /healthz` 200 与 `POST /sprite/ping` 200 |
+| 米坛「小程序表盘」能力边界 | 常驻桌面的「小程序表盘」实为 NuttX + LVGL + Lua 表盘（`app/lua/main.lua`），**无 HTTP / Socket / `@system.fetch` / BLE 联网 API**，仅可读系统 `dataman` 与本地文件；Watchdrip（`main.lua:L494`）与《Shell++》实证 Lua 可用 `io.open("//data/quickapp/files/<pkg>/...", "r")` 读取快应用本地 JSON | 2026-12-08，米坛 14 款表盘与 4 个开源 Lua 仓源码实证 |
+| 侧载蓝牙互斥与防掉 Bond 红线 | AstroBox 与「小米运动健康」互斥抢占手表蓝牙；**十几分钟内连续多次 `pm disable-user` / `enable com.mi.health` 并在 AstroBox 间反复抢占经典蓝牙通道会导致 Link Key 失效（`bondState=10`）、触发系统蓝牙配对弹窗且重连报 `Gatt Connection Lmp Timeout`**。必须先在本地模拟器出图定稿，再一次性真机侧载；且 AstroBox 须在首页点「重新连接 REDMI Watch 6」（勿在切换设备抽屉点已配对卡片），装完立即 `am force-stop moe.astralsight.astrobox` 并 `pm enable com.mi.health` 核实恢复 | 2026-12-08，`SG-3` 多轮真机侧载排障实证 |
+| 模拟器 `battery.getStatus` 边界 | `Vela_Miwear5` 模拟器调用 `battery.getStatus` 可能返回 `-1`，端侧渲染须加 `level >= 0` 防护 | 2026-12-08，`v0.2.1`（提交 `1314a8f`） |
 
 ### B. 外部参考线索（来自 `kllss/redmi-watch-6-vela-input`，待本机复核）
 
@@ -23,33 +24,34 @@
 
 ### C. 未知边界（进入 Spike Gates，未实测前禁止凭假设写死）
 
-1. **`SG-2` 待测**：国行「小米运动健康」后台将 REDMI Watch 6 步数、心率、睡眠同步到 `hlth.io.mi.com` 的真实延迟、时间桶粒度及久坐判定精度。
-2. **`SG-3` 待测**：
-   - Vela 5.0 渲染引擎是否支持 `backdrop-filter`，以及预烘焙半透明 PNG 玻璃底图 + 破框叠层在真机上的实际清晰度与内存占用；
-   - 常用非 ASCII 颜文字在真机 MiSans 上的缺字情况；
-   - 原生表盘快捷组件跳转至第三方 `.rpk` 快应用的真实路径与切入耗时。
+1. **`SG-3B` 待测**：
+   - REDMI Watch 6 固件 `3.100.043` 上，Lua 表盘是否被允许 `io.open("//data/quickapp/files/com.akashic.wrist/...", "r")` 读取快应用私有目录 JSON；
+   - Lua 表盘点击交互能否直接拉起第三方 `.rpk` 快应用及切入/返回耗时。
+2. **`SG-2` 待测**：国行「小米运动健康」后台将 REDMI Watch 6 步数、心率、睡眠同步到 `hlth.io.mi.com` 的真实延迟、时间桶粒度及久坐判定精度。
 
-## 2. Spike Gates 验证计划
+## 2. Spike Gates 验证计划与状态
 
-### `SG-2`：小米健康云体征实测
+### `SG-1`：端云网络通路与工具链验证 — **已通过（2026-12-07）**
+- 结论已全部入表（锁定 `aiot-toolkit@1.1.4`、`debug: false`、Tailnet IPv4 `100.98.48.39:2237`）。
+
+### `SG-3`：真机满屏星夜瓷白视觉与独立图标验收 — **视觉部分已通过（2026-12-08，`v0.2.2`）**
+- 已交付自动化编包截屏流水线 `watch-app/scripts/ship_rpk.sh`，真机实拍确认清晰度过关并完成 2×2 独立图标 Flex 对齐修复。
+
+### `SG-3B`：Lua 表盘跨层文件互通与入口实测 — **待启动**
+- **执行步骤**：构建最小 Lua 表盘探针装入真机（固件 `3.100.043`），验证读取快应用 JSON 文件权限与点击拉起快应用能力；完成后回填本表并将 [0001](../decisions/0001-dual-layer-watchface-and-quickapp.md) 转为 `accepted`。
+
+### `SG-2`：小米健康云体征实测 — **待启动**
 - **执行工具**：`spikes/mi_health_probe.py` + 本地 `0600` 只读账号凭据。
 - **采集样本**：
   1. 正常佩戴静止 40+ 分钟后起身走动 3 分钟，每隔 5 分钟轮询一次云端心率与步数接口，记录手表数据真正出现在云端的最大/中位延迟与时间桶粒度；
   2. 读取最近一晚完整睡眠分期记录，确认次日晨起报告可见时机。
 - **产出决策输入**：确定 `HLT-001` 的 `stale_after` 分钟数与 `HLT-002` 的久坐连续静坐窗口；完成后回填本表并将 [0004](../decisions/0004-network-topology-and-plugin-contracts.md) 转为 `accepted`。
 
-### `SG-3`：真机优香风玻璃视觉与入口实测
-- **执行步骤**：
-  1. 将 [01 视觉规范](01-visual-and-asset-spec.md) 的预烘焙底图、破框人物与文本层打包进 `aiot-toolkit@1.1.4` 最小 `.rpk`；
-  2. 先在官方模拟器核对 `432×514` 布局无裁切，再经 AstroBox 侧载至 REDMI Watch 6 真机（侧载后立即退出 AstroBox）；
-  3. 实拍核对屏弧边距、时间对比度、毛玻璃通透度、字体无缺字，并记录从手表表盘/快捷入口打开快应用的耗时与返回系统手势是否正常。
-- **产出决策输入**：确认是否采用纯预烘焙切图 + 数字切图，以及第一阶段入口方案，并将 [0001](../decisions/0001-dual-layer-watchface-and-quickapp.md) 转为 `accepted`。
-
 ## 3. MVP 端到端验收清单（TST-001）
 
 所有阶段合并交付前，必须按真实行为逐项实测通过（记录日期与实测结果）：
 
-1. **视觉与离线首帧**：断开手机网络或关闭服务端，打开手表快应用仍能在 1 秒内渲染完整优香风玻璃界面、本地时间与最近缓存态，不白屏、不出现任何“手机未连接”技术栏。
+1. **视觉与离线首帧**：断开手机网络或关闭服务端，打开手表快应用仍能在 1 秒内渲染完整星夜瓷白满屏界面、本地时间与最近缓存态，不白屏、不出现任何“手机未连接”技术栏。
 2. **双速投影与体征回退**：联网打开快应用，命中 `GET /sprite`（`< 2 KiB`、响应 `< 500ms`）；验证 Agent 写入的问候语正常显示，到期后自动回退为基础体征陪伴态；模拟体征陈旧时数字与文案正确降级。
 3. **鉴权与幂等防重**：无令牌或错令牌访问 `/sprite` 与 `/action` 返回 `401`；重复发送同一 `action_id` 的 `"hungry_order"` 请求，第二次返回 `duplicate: true` 且 `WATCH_EVENTS` 仅收到 1 条事件。
 4. **“饿了”与“提醒”真闭环**：在 REDMI Watch 6 真机点击「饿了」，手表 200ms 内弹本地轻确认层，服务端触发外卖比价（只加购物车不付款）并把短结果回推至主会话与手表「提醒」角标；点击「提醒」查看摘要并标已读后角标清零。
