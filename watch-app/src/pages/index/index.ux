@@ -1,206 +1,180 @@
 <template>
-  <stack class="screen">
-    <!-- Layer 0: 432x466 安全可视区预烘焙优香风毛玻璃骨架 -->
+  <div class="page-root">
     <image class="bg-layer" src="/common/img/bg_skeleton.png" />
 
-    <!-- Layer 1: 主画框右侧竖排副标（人物后方景深层） -->
-    <div class="vname-box">
-      <text class="vname-char">小</text>
-      <text class="vname-char">啾</text>
-      <text class="vname-char">啾</text>
-      <text class="vname-sub">CHIU</text>
+    <!-- 右侧星夜晴空内高对比白字竖排水印（带深紫底字清晰可见） -->
+    <div class="name-col">
+      <text class="name-char">小</text>
+      <text class="name-char">啾</text>
+      <text class="name-char">啾</text>
+      <text class="name-en">CHIU</text>
     </div>
 
-    <!-- Layer 2: 前景破框人物（头顶冲出 y=72 画框白边，底部齐平 y=285） -->
-    <image class="hero-char" src="{{ heroImg }}" onclick="onPoke" />
+    <!-- 破框中央主立绘（246x246 1:1 贴纸白边极锐版，点击可戳互动） -->
+    <image
+      class="hero-img"
+      src="{{heroSrc}}"
+      onclick="onPokeHero"
+    />
 
-    <!-- Layer 3: 左下前景毛玻璃时间垫块 + 实时时间 -->
+    <!-- 前景洁白时间块（紧贴画框左下内角） -->
     <image class="time-frost" src="/common/img/time_frost.png" />
-    <div class="time-wrap">
-      <text class="clock-txt">{{ clockStr }}</text>
+    <div class="time-box" onclick="onCycleScene">
+      <text class="time-text">{{timeStr}}</text>
     </div>
 
-    <!-- Layer 4: 左上电量与问候胶囊（点击可循环预览 4 种情境） -->
-    <div class="top-greet" onclick="cycleScene">
-      <text class="bat-txt">电量: {{ batteryPct }}%</text>
-      <text class="greet-txt">{{ greetLine }}</text>
+    <!-- 顶部左侧：电量 + 一句轻关心（点击切换 4 情境预览） -->
+    <div class="top-card-hit" onclick="onCycleScene">
+      <text class="top-batt">电量: {{batteryPct}}%</text>
+      <text class="top-care">{{careMsg}}</text>
     </div>
 
-    <!-- Layer 5: 右上圆形破框徽章 -->
+    <!-- 右上圆形破框徽章 + 倾斜光环（完整留白零裁切） -->
     <image class="badge-ring" src="/common/img/badge_ring.png" />
-    <image class="badge-avatar" src="{{ badgeImg }}" onclick="onPoke" />
+    <image
+      class="badge-avatar"
+      src="{{miniSrc}}"
+      onclick="onPokeHero"
+    />
 
-    <!-- Layer 6: 左下双段卡（上半心情 + 下半真实日期与秒数） -->
-    <div class="mood-top-area" onclick="cycleScene">
-      <text class="mood-kicker">当前心情</text>
-      <text class="mood-val">{{ moodWord }}</text>
-      <text class="mood-face">{{ moodFace }}</text>
+    <!-- 左下：当前心情 + Q 版小头像 + 日期与秒表 -->
+    <div class="mood-hit" onclick="onCycleScene">
+      <text class="mood-label">当前心情</text>
+      <text class="mood-val">{{moodTitle}}</text>
+      <text class="mood-face">{{moodFace}}</text>
     </div>
-    <image class="mood-mini" src="{{ moodImg }}" onclick="onPoke" />
-
-    <div class="date-bot-area">
+    <image class="mood-mini" src="{{miniSrc}}" onclick="onCycleScene" />
+    <div class="date-hit" onclick="onCycleScene">
       <div class="date-left">
-        <text class="week-txt">{{ weekStr }}</text>
-        <text class="day-txt">{{ dateStr }}</text>
+        <text class="date-week">今天 {{weekdayStr}}</text>
+        <text class="date-md">{{dateStr}}</text>
       </div>
-      <text class="sec-txt">{{ secStr }}</text>
+      <text class="sec-val">{{secStr}}S</text>
     </div>
 
-    <!-- Layer 7: 右中 2x2 身体数据 -->
-    <text class="m-num m-hr">{{ hrVal }}</text>
-    <text class="m-num m-step">{{ stepVal }}</text>
-    <text class="m-num m-sit">{{ sitVal }}</text>
-    <text class="m-num m-water">{{ waterVal }}</text>
+    <!-- 右中：2x2 身体数据（高对比深墨紫） -->
+    <text class="metric-val m-hr">{{hrVal}}</text>
+    <text class="metric-val m-step">{{stepVal}}</text>
+    <text class="metric-val m-sit">{{sitVal}}</text>
+    <text class="metric-val m-water">{{waterVal}}</text>
 
-    <!-- Layer 8: 右下双快捷按钮热区（饿了 + 提醒） -->
-    <div class="tile-hit tile-eat-hit" onclick="onTapEat">
-      <text class="tile-txt">饿了</text>
+    <!-- 右下双快捷按钮（饿了 / 提醒） -->
+    <div class="tile-hit tile-eat" onclick="onOpenEat">
+      <text class="tile-label">饿了</text>
     </div>
-    <div class="tile-hit tile-rem-hit" onclick="onTapRemind">
-      <text class="tile-txt">提醒</text>
+    <div class="tile-hit tile-rem" onclick="onOpenRemind">
+      <text class="tile-label">提醒</text>
+    </div>
+    <div class="rem-badge" if="{{remindCount > 0}}">
+      <text class="rem-badge-txt">{{remindCount}}</text>
     </div>
 
-    <div class="unread-badge" if="{{ unreadCount > 0 }}" onclick="onTapRemind">
-      <text class="unread-txt">{{ unreadCount }}</text>
-    </div>
-
-    <!-- Layer 9: 屏内轻毛玻璃交互弹层（自带大按钮关闭，不依赖硬件返回键） -->
-    <div class="overlay-mask" if="{{ overlayOpen }}" onclick="closeOverlay">
-      <div class="overlay-card" onclick="noop">
-        <image class="ov-img" src="{{ ovImg }}" />
-        <text class="ov-title">{{ ovTitle }}</text>
-        <text class="ov-desc">{{ ovDesc }}</text>
-        <div class="ov-btn" onclick="onOverlayConfirm">
-          <text class="ov-btn-txt">{{ ovBtnText }}</text>
+    <!-- 快捷确认/提醒弹层 -->
+    <div class="overlay-mask" if="{{modalMode !== ''}}" onclick="onCloseModal">
+      <div class="overlay-card" onclick="onNoop">
+        <image class="ov-img" src="{{modalImg}}" />
+        <text class="ov-title">{{modalTitle}}</text>
+        <text class="ov-desc">{{modalDesc}}</text>
+        <div class="ov-btn" onclick="onConfirmModal">
+          <text class="ov-btn-txt">{{modalBtn}}</text>
         </div>
       </div>
     </div>
-  </stack>
+  </div>
 </template>
 
 <script>
-import vibrator from '@system.vibrator'
 import battery from '@system.battery'
+import vibrator from '@system.vibrator'
 
-const WEEK_MAP = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
 const SCENES = [
   {
-    key: 'daily',
-    greet: '午安呀,记得喝水',
-    heroImg: '/common/img/hero_watchface.png',
-    badgeImg: '/common/img/mini_happy.png',
-    moodImg: '/common/img/mini_happy.png',
-    moodWord: '开心啦',
-    moodFace: '(*^_^*)',
-    hrVal: '72',
-    stepVal: '4820',
-    sitVal: '42m',
-    waterVal: '85%',
-    unread: 1,
-    remTitle: '啾啾轻提醒 (1)',
-    remDesc: '快到午饭点啦,饿了直接点左边「饿了」,我帮你挑顿清淡的。',
-    remImg: '/common/img/hero_care.png'
+    key: 'normal',
+    hero: '/common/img/hero_watchface.png',
+    mini: '/common/img/mini_happy.png',
+    care: '午安呀,记得喝水',
+    mood: '开心啦',
+    face: '(*^_^*)',
+    hr: '72',
+    step: '4820',
+    sit: '42m',
+    water: '85%'
   },
   {
-    key: 'sit',
-    greet: '坐满65m啦快起来',
-    heroImg: '/common/img/hero_stretch.png',
-    badgeImg: '/common/img/mini_care.png',
-    moodImg: '/common/img/mini_stretch.png',
-    moodWord: '伸懒腰',
-    moodFace: '(>w<)',
-    hrVal: '78',
-    stepVal: '5190',
-    sitVal: '65m',
-    waterVal: '60%',
-    unread: 1,
-    remTitle: '身体小关心',
-    remDesc: '连续坐了65分钟,起来喝半杯温水、晃两下肩颈吧。',
-    remImg: '/common/img/hero_stretch.png'
+    key: 'stretch',
+    hero: '/common/img/hero_stretch.png',
+    mini: '/common/img/mini_stretch.png',
+    care: '坐太久啦,动一动',
+    mood: '伸懒腰',
+    face: '(=^.^=)',
+    hr: '76',
+    step: '3910',
+    sit: '78m',
+    water: '60%'
   },
   {
     key: 'hungry',
-    greet: '饿了没?点我挑饭',
-    heroImg: '/common/img/hero_hungry.png',
-    badgeImg: '/common/img/mini_hungry.png',
-    moodImg: '/common/img/mini_hungry.png',
-    moodWord: '想炫饭',
-    moodFace: '(^o^)/',
-    hrVal: '75',
-    stepVal: '4950',
-    sitVal: '30m',
-    waterVal: '80%',
-    unread: 0,
-    remTitle: '暂无新提醒',
-    remDesc: '今天节奏很稳,专心干饭就行,有重要事我再轻轻叫你。',
-    remImg: '/common/img/hero_happy.png'
+    hero: '/common/img/hero_hungry.png',
+    mini: '/common/img/mini_hungry.png',
+    care: '饭点啦,点饿了找饭',
+    mood: '馋馋啦',
+    face: '(>w<)',
+    hr: '74',
+    step: '5140',
+    sit: '35m',
+    water: '70%'
   },
   {
-    key: 'notice',
-    greet: '有1条重要回信啦',
-    heroImg: '/common/img/hero_care.png',
-    badgeImg: '/common/img/mini_care.png',
-    moodImg: '/common/img/mini_care.png',
-    moodWord: '新消息',
-    moodFace: '(o_o)!',
-    hrVal: '74',
-    stepVal: '6240',
-    sitVal: '24m',
-    waterVal: '90%',
-    unread: 2,
-    remTitle: 'Watch 推送 (2)',
-    remDesc: '1. 盯到一条待看回信更新; 2. 晚饭提醒到点啦。回手机看详情。',
-    remImg: '/common/img/hero_care.png'
+    key: 'care',
+    hero: '/common/img/hero_care.png',
+    mini: '/common/img/mini_care.png',
+    care: '早点休息,别太晚睡',
+    mood: '陪着你',
+    face: '(^_~)',
+    hr: '65',
+    step: '6840',
+    sit: '18m',
+    water: '90%'
   }
 ]
-
-function pad2(n) {
-  return n < 10 ? '0' + n : '' + n
-}
 
 export default {
   private: {
     sceneIdx: 0,
-    pokeFlip: false,
+    pokeCount: 0,
     pokeTimer: null,
     clockTimer: null,
-
-    clockStr: '11:34',
-    secStr: '28S',
-    weekStr: '今天 周二',
-    dateStr: '12月08日',
+    heroSrc: SCENES[0].hero,
+    miniSrc: SCENES[0].mini,
+    careMsg: SCENES[0].care,
+    moodTitle: SCENES[0].mood,
+    moodFace: SCENES[0].face,
+    hrVal: SCENES[0].hr,
+    stepVal: SCENES[0].step,
+    sitVal: SCENES[0].sit,
+    waterVal: SCENES[0].water,
     batteryPct: 86,
-
-    greetLine: '午安呀,记得喝水',
-    heroImg: '/common/img/hero_watchface.png',
-    badgeImg: '/common/img/mini_happy.png',
-    moodImg: '/common/img/mini_happy.png',
-    moodWord: '开心啦',
-    moodFace: '(*^_^*)',
-
-    hrVal: '72',
-    stepVal: '4820',
-    sitVal: '42m',
-    waterVal: '85%',
-    unreadCount: 1,
-
-    overlayOpen: false,
-    overlayMode: '',
-    ovImg: '/common/img/hero_hungry.png',
-    ovTitle: '',
-    ovDesc: '',
-    ovBtnText: '好哒'
+    timeStr: '12:30',
+    secStr: '00',
+    weekdayStr: '周二',
+    dateStr: '12月08日',
+    remindCount: 1,
+    modalMode: '',
+    modalTitle: '',
+    modalDesc: '',
+    modalBtn: '好哒',
+    modalImg: '/common/img/hero_hungry.png'
   },
 
   onInit() {
-    this.syncClock()
+    this.updateClock()
     this.readBattery()
-    this.applyScene(0)
   },
 
   onShow() {
-    this.syncClock()
+    this.updateClock()
     this.readBattery()
     this.startClock()
   },
@@ -220,7 +194,7 @@ export default {
   startClock() {
     this.stopClock()
     this.clockTimer = setInterval(() => {
-      this.syncClock()
+      this.updateClock()
     }, 1000)
   },
 
@@ -231,28 +205,28 @@ export default {
     }
   },
 
-  syncClock() {
-    const now = new Date()
-    this.clockStr = pad2(now.getHours()) + ':' + pad2(now.getMinutes())
-    this.secStr = pad2(now.getSeconds()) + 'S'
-    this.weekStr = '今天 ' + WEEK_MAP[now.getDay()]
-    this.dateStr = pad2(now.getMonth() + 1) + '月' + pad2(now.getDate()) + '日'
+  pad2(n) {
+    return n < 10 ? '0' + n : '' + n
+  },
+
+  updateClock() {
+    const d = new Date()
+    this.timeStr = this.pad2(d.getHours()) + ':' + this.pad2(d.getMinutes())
+    this.secStr = this.pad2(d.getSeconds())
+    this.weekdayStr = WEEK_NAMES[d.getDay()]
+    this.dateStr = this.pad2(d.getMonth() + 1) + '月' + this.pad2(d.getDate()) + '日'
   },
 
   readBattery() {
     try {
-      if (battery && typeof battery.getStatus === 'function') {
-        battery.getStatus({
-          success: (data) => {
-            if (data && typeof data.level === 'number') {
-              const pct = data.level <= 1 ? Math.round(data.level * 100) : Math.round(data.level)
-              if (pct >= 0 && pct <= 100) {
-                this.batteryPct = pct
-              }
-            }
+      battery.getStatus({
+        success: (res) => {
+          if (res && typeof res.level === 'number') {
+            this.batteryPct = res.level <= 1 ? Math.round(res.level * 100) : Math.round(res.level)
           }
-        })
-      }
+        },
+        fail: () => {}
+      })
     } catch (e) {}
   },
 
@@ -265,389 +239,387 @@ export default {
   applyScene(idx) {
     const s = SCENES[idx % SCENES.length]
     this.sceneIdx = idx % SCENES.length
-    this.greetLine = s.greet
-    this.heroImg = s.heroImg
-    this.badgeImg = s.badgeImg
-    this.moodImg = s.moodImg
-    this.moodWord = s.moodWord
-    this.moodFace = s.moodFace
-    this.hrVal = s.hrVal
-    this.stepVal = s.stepVal
-    this.sitVal = s.sitVal
-    this.waterVal = s.waterVal
-    this.unreadCount = s.unread
+    this.heroSrc = s.hero
+    this.miniSrc = s.mini
+    this.careMsg = s.care
+    this.moodTitle = s.mood
+    this.moodFace = s.face
+    this.hrVal = s.hr
+    this.stepVal = s.step
+    this.sitVal = s.sit
+    this.waterVal = s.water
   },
 
-  cycleScene() {
-    this.buzz()
-    this.applyScene((this.sceneIdx + 1) % SCENES.length)
-  },
-
-  onPoke() {
-    this.buzz()
-    this.pokeFlip = !this.pokeFlip
-    this.heroImg = this.pokeFlip ? '/common/img/hero_poke_shy.png' : '/common/img/hero_poke_pout.png'
-    this.badgeImg = this.pokeFlip ? '/common/img/mini_poke_shy.png' : '/common/img/mini_poke_pout.png'
-    this.moodImg = this.pokeFlip ? '/common/img/mini_poke_shy.png' : '/common/img/mini_poke_pout.png'
-    this.greetLine = this.pokeFlip ? '干嘛突然戳我呀' : '再戳脸要鼓啦!'
-    this.moodWord = this.pokeFlip ? '有点害羞' : '鼓脸抗议'
-    this.moodFace = this.pokeFlip ? '(*/w\\*)' : '(-_-;)'
-
+  onCycleScene() {
     if (this.pokeTimer) {
       clearTimeout(this.pokeTimer)
+      this.pokeTimer = null
+    }
+    this.buzz()
+    this.applyScene(this.sceneIdx + 1)
+  },
+
+  onPokeHero() {
+    this.buzz()
+    this.pokeCount += 1
+    if (this.pokeTimer) clearTimeout(this.pokeTimer)
+    if (this.pokeCount % 2 === 1) {
+      this.heroSrc = '/common/img/hero_poke_shy.png'
+      this.miniSrc = '/common/img/mini_poke_shy.png'
+      this.moodTitle = '害羞啦'
+      this.moodFace = '(*////*)'
+      this.careMsg = '别戳啦,我在呢~'
+    } else {
+      this.heroSrc = '/common/img/hero_poke_pout.png'
+      this.miniSrc = '/common/img/mini_poke_pout.png'
+      this.moodTitle = '鼓脸气气'
+      this.moodFace = '(>_<)'
+      this.careMsg = '再戳我就不提醒你啦'
     }
     this.pokeTimer = setTimeout(() => {
       this.applyScene(this.sceneIdx)
       this.pokeTimer = null
-    }, 5000)
+    }, 3000)
   },
 
-  onTapEat() {
+  onOpenEat() {
     this.buzz()
-    this.overlayMode = 'eat'
-    this.ovImg = '/common/img/hero_hungry.png'
-    this.ovTitle = '收到,这就挑饭'
-    this.ovDesc = 'SG-3 视觉预览态: 联调后将一键跨四端挑15元内清淡外卖(只加购物车)。'
-    this.ovBtnText = '好哒'
-    this.overlayOpen = true
+    this.modalMode = 'eat'
+    this.modalImg = '/common/img/hero_hungry.png'
+    this.modalTitle = '饿啦? 帮你挑饭!'
+    this.modalDesc = '15元内清淡比价 · 只加购物车不付款 (联网接入后触发)'
+    this.modalBtn = '让啾啾去挑'
   },
 
-  onTapRemind() {
+  onOpenRemind() {
     this.buzz()
-    const s = SCENES[this.sceneIdx]
-    this.overlayMode = 'remind'
-    this.ovImg = s.remImg
-    this.ovTitle = s.remTitle
-    this.ovDesc = s.remDesc
-    this.ovBtnText = this.unreadCount > 0 ? '知道了' : '好哒'
-    this.overlayOpen = true
+    this.modalMode = 'remind'
+    this.modalImg = '/common/img/hero_care.png'
+    this.modalTitle = '啾啾的提醒'
+    this.modalDesc = '17:30 记得吃晚饭 · 久坐超1小时记得起身接杯水~'
+    this.modalBtn = '知道啦'
   },
 
-  onOverlayConfirm() {
-    if (this.overlayMode === 'remind') {
-      this.unreadCount = 0
+  onConfirmModal() {
+    this.buzz()
+    if (this.modalMode === 'eat') {
+      this.careMsg = '收到! 啾啾记下啦'
+    } else if (this.modalMode === 'remind') {
+      this.remindCount = 0
+      this.careMsg = '提醒已看,真乖~'
     }
-    this.overlayOpen = false
+    this.modalMode = ''
   },
 
-  closeOverlay() {
-    this.overlayOpen = false
+  onCloseModal() {
+    this.modalMode = ''
   },
 
-  noop() {}
+  onNoop() {}
 }
 </script>
 
 <style>
-.screen {
+.page-root {
+  position: relative;
   width: 432px;
-  height: 466px;
-  background-color: #ddd2fa;
+  height: 514px;
+  background-color: #c4b8f6;
 }
 
 .bg-layer {
+  position: absolute;
+  left: 0px;
+  top: 0px;
   width: 432px;
-  height: 466px;
+  height: 514px;
 }
 
-.vname-box {
+/* 右侧星夜背景内高对比白字竖排水印 */
+.name-col {
   position: absolute;
-  left: 374px;
-  top: 78px;
-  width: 40px;
-  height: 155px;
+  left: 368px;
+  top: 108px;
+  width: 44px;
+  height: 162px;
   flex-direction: column;
   align-items: center;
 }
 
-.vname-char {
-  color: #ffffff;
-  font-size: 28px;
+.name-char {
+  font-size: 29px;
   font-weight: bold;
-  line-height: 34px;
-  opacity: 0.92;
+  line-height: 36px;
+  color: #ffffff;
 }
 
-.vname-sub {
-  color: #ffffff;
-  font-size: 11px;
+.name-en {
+  margin-top: 6px;
+  font-size: 12px;
   font-weight: bold;
-  margin-top: 4px;
-  opacity: 0.86;
+  color: #ffeeb8;
 }
 
-/* 前景破框人物：底齐 y=285，头顶自然冲出 y=72 */
-.hero-char {
+/* 破框主立绘（严格 246x246 1:1 像素，带贴纸白边） */
+.hero-img {
   position: absolute;
-  left: 122px;
-  top: 47px;
-  width: 238px;
-  height: 238px;
+  left: 112px;
+  top: 72px;
+  width: 246px;
+  height: 246px;
 }
 
-/* 左下前景毛玻璃时间块与大字时间 */
+/* 前景洁白时间垫块（贴合主画框左下） */
 .time-frost {
   position: absolute;
   left: 10px;
-  top: 213px;
-  width: 196px;
-  height: 72px;
+  top: 242px;
+  width: 198px;
+  height: 76px;
 }
 
-.time-wrap {
+.time-box {
   position: absolute;
-  left: 8px;
-  top: 213px;
+  left: 14px;
+  top: 242px;
   width: 192px;
-  height: 72px;
+  height: 76px;
+  justify-content: center;
   align-items: center;
+}
+
+.time-text {
+  font-size: 52px;
+  font-weight: bold;
+  color: #180e36;
+}
+
+/* 顶部左侧电量 + 轻关心卡片 */
+.top-card-hit {
+  position: absolute;
+  left: 46px;
+  top: 14px;
+  width: 180px;
+  height: 64px;
+  padding-left: 14px;
+  padding-right: 10px;
+  flex-direction: column;
   justify-content: center;
 }
 
-.clock-txt {
-  color: #251748;
-  font-size: 48px;
+.top-batt {
+  font-size: 16px;
   font-weight: bold;
-  text-align: center;
+  color: #180e36;
 }
 
-/* 左上电量与问候胶囊 */
-.top-greet {
-  position: absolute;
-  left: 46px;
-  top: 8px;
-  width: 166px;
-  height: 58px;
-  padding: 6px 12px 6px 14px;
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.bat-txt {
-  color: #463373;
-  font-size: 15px;
-  font-weight: bold;
-  lines: 1;
-}
-
-.greet-txt {
-  color: #21153e;
+.top-care {
+  margin-top: 3px;
   font-size: 14px;
   font-weight: bold;
+  color: #544094;
   lines: 1;
   text-overflow: ellipsis;
 }
 
-/* 右上圆形破框徽章（下移2px避开顶边裁切，1:1 匹配 56px 头像） */
+/* 右上圆形破框徽章 */
 .badge-ring {
   position: absolute;
-  left: 298px;
-  top: 2px;
+  left: 294px;
+  top: 8px;
   width: 102px;
   height: 80px;
 }
 
 .badge-avatar {
   position: absolute;
-  left: 321px;
-  top: 12px;
+  left: 317px;
+  top: 20px;
   width: 56px;
   height: 56px;
   border-radius: 28px;
 }
 
-/* 左下心情与日期双段卡 (y=296..448) */
-.mood-top-area {
+/* 左下：心情 + 日期秒表卡片 */
+.mood-hit {
   position: absolute;
   left: 42px;
-  top: 302px;
-  width: 100px;
-  height: 76px;
+  top: 340px;
+  width: 102px;
+  height: 78px;
   flex-direction: column;
   justify-content: center;
 }
 
-.mood-kicker {
-  color: #6b589b;
+.mood-label {
   font-size: 12px;
   font-weight: bold;
-  lines: 1;
+  color: #6b58a8;
 }
 
 .mood-val {
-  color: #342459;
-  font-size: 19px;
-  font-weight: bold;
-  lines: 1;
   margin-top: 2px;
+  font-size: 20px;
+  font-weight: bold;
+  color: #180e36;
 }
 
 .mood-face {
-  color: #5b4594;
-  font-size: 14px;
-  font-weight: bold;
-  lines: 1;
   margin-top: 2px;
+  font-size: 15px;
+  font-weight: bold;
+  color: #5a44a2;
 }
 
 .mood-mini {
   position: absolute;
   left: 138px;
-  top: 313px;
+  top: 344px;
   width: 64px;
   height: 64px;
 }
 
-.date-bot-area {
+.date-hit {
   position: absolute;
-  left: 44px;
-  top: 386px;
-  width: 154px;
-  height: 56px;
+  left: 42px;
+  top: 428px;
+  width: 156px;
+  height: 58px;
   flex-direction: row;
-  align-items: center;
   justify-content: space-between;
+  align-items: center;
 }
 
 .date-left {
   flex-direction: column;
-  justify-content: center;
 }
 
-.week-txt {
-  color: #2c2047;
-  font-size: 14px;
+.date-week {
+  font-size: 15px;
   font-weight: bold;
-  lines: 1;
+  color: #180e36;
 }
 
-.day-txt {
-  color: #4f4075;
+.date-md {
+  margin-top: 3px;
   font-size: 13px;
   font-weight: bold;
-  lines: 1;
-  margin-top: 3px;
+  color: #5b4899;
 }
 
-.sec-txt {
-  color: #5d459e;
-  font-size: 21px;
+.sec-val {
+  font-size: 22px;
   font-weight: bold;
-  lines: 1;
+  color: #46328a;
 }
 
-/* 右中 2x2 身体数据 (y=296..360) */
-.m-num {
+/* 右中 2x2 身体数据 */
+.metric-val {
   position: absolute;
-  color: #1f143b;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: bold;
-  lines: 1;
+  color: #180e36;
 }
 
-.m-hr { left: 264px; top: 303px; width: 54px; }
-.m-step { left: 346px; top: 303px; width: 54px; }
-.m-sit { left: 264px; top: 333px; width: 54px; }
-.m-water { left: 346px; top: 333px; width: 54px; }
+.m-hr { left: 262px; top: 338px; width: 56px; }
+.m-step { left: 346px; top: 338px; width: 56px; }
+.m-sit { left: 262px; top: 370px; width: 56px; }
+.m-water { left: 346px; top: 370px; width: 56px; }
 
-/* 右下双快捷按钮热区 (y=377..439) */
+/* 右下双快捷按钮 */
 .tile-hit {
   position: absolute;
-  top: 377px;
-  width: 70px;
-  height: 62px;
+  top: 417px;
+  width: 72px;
+  height: 68px;
   flex-direction: column;
-  align-items: center;
   justify-content: flex-end;
-  padding-bottom: 5px;
+  align-items: center;
+  padding-bottom: 7px;
 }
 
-.tile-eat-hit { left: 236px; }
-.tile-rem-hit { left: 319px; }
+.tile-eat { left: 234px; }
+.tile-rem { left: 318px; }
 
-.tile-txt {
-  color: #ffffff;
-  font-size: 13px;
+.tile-label {
+  font-size: 14px;
   font-weight: bold;
-  lines: 1;
+  color: #ffffff;
 }
 
-.unread-badge {
+.rem-badge {
   position: absolute;
-  left: 375px;
-  top: 370px;
+  left: 374px;
+  top: 411px;
   width: 22px;
   height: 22px;
   border-radius: 11px;
-  background-color: #ff5d7a;
+  background-color: #f03c62;
   border-width: 2px;
   border-color: #ffffff;
-  align-items: center;
   justify-content: center;
+  align-items: center;
 }
 
-.unread-txt {
-  color: #ffffff;
+.rem-badge-txt {
   font-size: 12px;
   font-weight: bold;
-  text-align: center;
+  color: #ffffff;
 }
 
-/* 屏内轻毛玻璃弹层 */
+/* 屏内轻弹层 */
 .overlay-mask {
   position: absolute;
   left: 0px;
   top: 0px;
   width: 432px;
-  height: 466px;
-  background-color: rgba(28, 20, 48, 0.56);
-  align-items: center;
+  height: 514px;
+  background-color: rgba(24, 14, 54, 0.56);
   justify-content: center;
-  padding: 24px;
+  align-items: center;
 }
 
 .overlay-card {
-  width: 344px;
-  background-color: #faf7ff;
-  border-radius: 32px;
+  width: 348px;
+  padding: 20px;
+  border-radius: 28px;
+  background-color: #fcf9ff;
   border-width: 2px;
-  border-color: #ffffff;
-  padding: 20px 20px 18px 20px;
+  border-color: #b6a4e8;
   flex-direction: column;
   align-items: center;
 }
 
-.ov-img { width: 104px; height: 104px; }
+.ov-img { width: 108px; height: 108px; }
 
 .ov-title {
-  color: #342459;
+  margin-top: 8px;
   font-size: 22px;
   font-weight: bold;
-  margin-top: 6px;
-  text-align: center;
+  color: #180e36;
 }
 
 .ov-desc {
-  color: #5e5082;
+  margin-top: 8px;
   font-size: 15px;
   line-height: 22px;
-  margin-top: 8px;
+  color: #4c3b7a;
   text-align: center;
 }
 
 .ov-btn {
-  width: 176px;
+  margin-top: 16px;
+  width: 184px;
   height: 46px;
   border-radius: 23px;
-  background-color: #634bb5;
-  margin-top: 14px;
-  align-items: center;
+  background-color: #6f5ce0;
   justify-content: center;
+  align-items: center;
 }
 
 .ov-btn-txt {
-  color: #ffffff;
   font-size: 18px;
   font-weight: bold;
+  color: #ffffff;
 }
 </style>

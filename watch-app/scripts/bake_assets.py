@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Bake razor-sharp 1:1 pixel-aligned 432x466 Yuuka-style frosted-glass watch assets
-for REDMI Watch 6 (Xiaomi Vela 5.0).
-- Full 24-bit RGBA8888 / RGB888 (zero posterization)
-- Exact 1:1 display pixel dimensions (hero 238x238, mini_badge 58x58, mini_mood 64x64)
-- Subtle unsharp mask on character lineart for crisp AMOLED legibility
-- Tighter glass blur (radius=4) + razor-crisp 1.5px white borders + higher contrast palette
+v0.2.0 Razor-Sharp Full-Screen 432x514 Assets for REDMI Watch 6 (Xiaomi Vela 5.0)
+Fixes real-hardware feedback:
+1. Full 432x514 native canvas (zero 48px black chin on real Watch 6)
+2. Zero mist / zero muddy blur clouds: rich crisp starry-lavender sky frame so light-purple hero pops with high contrast
+3. High-opacity porcelain-white crisp-bordered cards (#FCF9FF @ 93% + sharp #B6A4E8 border) instead of foggy translucent glass
+4. 256->246 1:1 hero sprites with ink-line contrast boost, unsharp mask & crisp 2.2px white sticker outline + subtle drop shadow
 """
 import math
 import os
@@ -15,7 +15,6 @@ import zlib
 ROOT = "/home/namei/akashic-wrist/watch-app"
 SRC_ASSETS = os.path.join(ROOT, "design-ref", "assets")
 OUT_IMG = os.path.join(ROOT, "src", "common", "img")
-OUT_ICON = os.path.join(ROOT, "src", "common", "icon.png")
 os.makedirs(OUT_IMG, exist_ok=True)
 
 
@@ -119,28 +118,140 @@ def resize_area_rgba(src_w, src_h, src, dst_w, dst_h):
     return out
 
 
-def unsharp_mask_rgba(w, h, buf, amount=0.55):
-    """Crisp 3x3 unsharp mask on opaque pixels to make anime lineart & eyes razor-sharp on AMOLED."""
+def enhance_anime_contrast(w, h, buf, contrast=1.18, sat=1.12, dark_pull=0.14):
+    """Deepen soft purple lineart & eye pupils while keeping skin creamy & highlights sparkly."""
+    out = bytearray(buf)
+    for i in range(0, w * h * 4, 4):
+        a = buf[i + 3]
+        if a < 16:
+            continue
+        r, g, b = buf[i] / 255.0, buf[i + 1] / 255.0, buf[i + 2] / 255.0
+        # Slight S-curve contrast centered around 0.56 so lineart deepens without crushing pastels
+        r = clamp((r - 0.56) * contrast + 0.56)
+        g = clamp((g - 0.56) * contrast + 0.56)
+        b = clamp((b - 0.56) * contrast + 0.56)
+        # Pull darker lineart strokes noticeably crisper
+        lum = 0.299 * r + 0.587 * g + 0.114 * b
+        if lum < 0.52:
+            pull = (1.0 - lum / 0.52) * dark_pull
+            r = clamp(r * (1.0 - pull))
+            g = clamp(g * (1.0 - pull))
+            b = clamp(b * (1.0 - pull))
+        # Slight saturation boost
+        lum2 = 0.299 * r + 0.587 * g + 0.114 * b
+        r = clamp(lum2 + (r - lum2) * sat)
+        g = clamp(lum2 + (g - lum2) * sat)
+        b = clamp(lum2 + (b - lum2) * sat)
+        out[i] = int(r * 255.0)
+        out[i + 1] = int(g * 255.0)
+        out[i + 2] = int(b * 255.0)
+    return out
+
+
+def unsharp_mask_rgba(w, h, buf, amount=0.72):
+    """Crisp 3x3 unsharp mask on opaque interior pixels."""
     out = bytearray(buf)
     for y in range(1, h - 1):
         for x in range(1, w - 1):
             i = (y * w + x) * 4
-            a = buf[i + 3]
-            if a < 180:
+            if buf[i + 3] < 180:
                 continue
-            # Only sharpen where neighbors are mostly opaque so transparent halo never rings
             n_idx = (
                 ((y - 1) * w + x) * 4,
                 ((y + 1) * w + x) * 4,
                 (y * w + x - 1) * 4,
                 (y * w + x + 1) * 4,
             )
-            if any(buf[ni + 3] < 160 for ni in n_idx):
+            if any(buf[ni + 3] < 150 for ni in n_idx):
                 continue
             for c in range(3):
                 avg = (buf[n_idx[0] + c] + buf[n_idx[1] + c] + buf[n_idx[2] + c] + buf[n_idx[3] + c]) * 0.25
                 val = buf[i + c] + (buf[i + c] - avg) * amount
                 out[i + c] = int(clamp(val, 0, 255))
+    return out
+
+
+def add_sticker_outline(w, h, buf, stroke_r=2.3, shadow_dy=3, shadow_r=4.2):
+    """Add crisp white acrylic-stand sticker border + soft deep-violet drop shadow around character alpha."""
+    alpha = [buf[(y * w + x) * 4 + 3] / 255.0 for y in range(h) for x in range(w)]
+    # Precompute circular kernel offsets
+    sr_i = int(math.ceil(stroke_r))
+    stroke_offsets = []
+    for dy in range(-sr_i, sr_i + 1):
+        for dx in range(-sr_i, sr_i + 1):
+            d = math.hypot(dx, dy)
+            if d <= stroke_r + 0.6:
+                stroke_offsets.append((dx, dy, clamp(stroke_r + 0.55 - d)))
+
+    sh_i = int(math.ceil(shadow_r))
+    shadow_offsets = []
+    for dy in range(-sh_i, sh_i + 1):
+        for dx in range(-sh_i, sh_i + 1):
+            d = math.hypot(dx, dy)
+            if d <= shadow_r:
+                shadow_offsets.append((dx, dy, math.exp(-(d * d) / (shadow_r * shadow_r * 0.45))))
+
+    out = bytearray(w * h * 4)
+    for y in range(h):
+        for x in range(w):
+            idx = y * w + x
+            sa = alpha[idx]
+            # 1. Drop shadow behind sticker
+            sh_max = 0.0
+            if sa < 0.99:
+                sy0 = y - shadow_dy
+                for dx, dy, kw in shadow_offsets:
+                    nx, ny = x + dx, sy0 + dy
+                    if 0 <= nx < w and 0 <= ny < h:
+                        v = alpha[ny * w + nx] * kw
+                        if v > sh_max:
+                            sh_max = v
+                            if sh_max >= 0.99:
+                                break
+            # 2. Crisp white sticker outline
+            st_max = 0.0
+            if sa < 0.99:
+                for dx, dy, kw in stroke_offsets:
+                    nx, ny = x + dx, y + dy
+                    if 0 <= nx < w and 0 <= ny < h:
+                        v = alpha[ny * w + nx] * kw
+                        if v > st_max:
+                            st_max = v
+                            if st_max >= 0.99:
+                                break
+
+            # Composite: shadow -> white sticker -> character
+            cr = cg = cb = ca = 0.0
+            if sh_max > 0.01:
+                sha = sh_max * 0.34
+                cr, cg, cb, ca = 26.0, 16.0, 62.0, sha
+
+            if st_max > 0.01:
+                wa = st_max * 0.98
+                out_a = wa + ca * (1.0 - wa)
+                if out_a > 1e-5:
+                    inv = 1.0 / out_a
+                    cr = (255.0 * wa + cr * ca * (1.0 - wa)) * inv
+                    cg = (255.0 * wa + cg * ca * (1.0 - wa)) * inv
+                    cb = (255.0 * wa + cb * ca * (1.0 - wa)) * inv
+                    ca = out_a
+
+            if sa > 0.005:
+                o = idx * 4
+                sr, sg, sb = float(buf[o]), float(buf[o + 1]), float(buf[o + 2])
+                out_a = sa + ca * (1.0 - sa)
+                if out_a > 1e-5:
+                    inv = 1.0 / out_a
+                    cr = (sr * sa + cr * ca * (1.0 - sa)) * inv
+                    cg = (sg * sa + cg * ca * (1.0 - sa)) * inv
+                    cb = (sb * sa + cb * ca * (1.0 - sa)) * inv
+                    ca = out_a
+
+            o = idx * 4
+            out[o] = int(clamp(cr, 0, 255))
+            out[o + 1] = int(clamp(cg, 0, 255))
+            out[o + 2] = int(clamp(cb, 0, 255))
+            out[o + 3] = int(clamp(ca * 255.0, 0, 255))
     return out
 
 
@@ -184,67 +295,34 @@ def sdf_rrect(px, py, x, y, w, h, rtl, rtr, rbr, rbl):
     return math.hypot(max(qx, 0.0), max(qy, 0.0)) + min(max(qx, qy), 0.0) - r
 
 
-def box_blur_region(cv, x0, y0, x1, y1, radius=4):
-    pad = radius * 2
-    rx0, ry0 = max(0, x0 - pad), max(0, y0 - pad)
-    rx1, ry1 = min(cv.w, x1 + pad), min(cv.h, y1 + pad)
-    rw, rh = rx1 - rx0, ry1 - ry0
-    rr, gg, bb = [0.0] * (rw * rh), [0.0] * (rw * rh), [0.0] * (rw * rh)
-    for y in range(rh):
-        so = (ry0 + y) * cv.w + rx0; do = y * rw
-        rr[do:do + rw] = cv.r[so:so + rw]
-        gg[do:do + rw] = cv.g[so:so + rw]
-        bb[do:do + rw] = cv.b[so:so + rw]
-
-    def pass_blur(arr):
-        tmp = [0.0] * (rw * rh); inv = 1.0 / (2 * radius + 1)
-        for y in range(rh):
-            row = y * rw; acc = arr[row] * (radius + 1)
-            for k in range(1, radius + 1): acc += arr[row + min(rw - 1, k)]
-            for x in range(rw):
-                tmp[row + x] = acc * inv
-                acc += arr[row + min(rw - 1, x + radius + 1)] - arr[row + max(0, x - radius)]
-        out = [0.0] * (rw * rh)
-        for x in range(rw):
-            acc = tmp[x] * (radius + 1)
-            for k in range(1, radius + 1): acc += tmp[min(rh - 1, k) * rw + x]
-            for y in range(rh):
-                out[y * rw + x] = acc * inv
-                acc += tmp[min(rh - 1, y + radius + 1) * rw + x] - tmp[max(0, y - radius) * rw + x]
-        return out
-
-    for _ in range(2):
-        rr = pass_blur(rr); gg = pass_blur(gg); bb = pass_blur(bb)
-    return rx0, ry0, rw, rh, rr, gg, bb
-
-
-def draw_glass_card(cv, x, y, w, h, r, tint_alpha=0.52, border_w=1.8, shadow_alpha=0.14):
-    # Tighter, cleaner drop shadow so card pops crisply
-    sp = 11
+def draw_crisp_card(cv, x, y, w, h, r, fill_rgb=(252, 249, 255), fill_alpha=0.93, border_rgb=(176, 156, 228), border_w=1.6, shadow_alpha=0.18):
+    """Razor-crisp high-contrast porcelain-white card — ZERO muddy blur haze!"""
+    sp = 10
     for py in range(max(0, y - 2), min(cv.h, y + h + sp)):
         for px in range(max(0, x - sp), min(cv.w, x + w + sp)):
-            d = sdf_rrect(px + 0.5, py + 0.5 - 3.5, x, y, w, h, r, r, r, r)
-            if 0 < d < 10.0:
-                cv.blend_px(px, py, 64, 46, 118, shadow_alpha * math.exp(-(d * d) / 26.0))
+            d = sdf_rrect(px + 0.5, py + 0.5 - 3.0, x, y, w, h, r, r, r, r)
+            if 0 < d < 9.0:
+                cv.blend_px(px, py, 44, 28, 92, shadow_alpha * math.exp(-(d * d) / 22.0))
 
-    # Crisp light frost (radius=4 instead of misty 7) + bright clean white edge
-    rx0, ry0, rw, rh, br, bg, bb = box_blur_region(cv, x, y, x + w, y + h, radius=4)
     for py in range(max(0, y - 2), min(cv.h, y + h + 2)):
         for px in range(max(0, x - 2), min(cv.w, x + w + 2)):
             d = sdf_rrect(px + 0.5, py + 0.5, x, y, w, h, r, r, r, r)
             if d < 1.0:
                 cov = clamp(0.5 - d)
-                bi = (py - ry0) * rw + (px - rx0)
-                ta = clamp(tint_alpha + max(0.0, 1.0 - (py - y) / 14.0) * 0.12)
-                cv.blend_px(px, py, br[bi] * (1 - ta) + 255 * ta, bg[bi] * (1 - ta) + 255 * ta, bb[bi] * (1 - ta) + 255 * ta, cov)
-                # Subtle 0.8px outer hairline contrast behind crisp white border
-                if -border_w - 1.2 < d <= -border_w:
-                    cv.blend_px(px, py, 145, 128, 196, cov * 0.24)
-                if d > -(border_w + 0.6):
-                    cv.blend_px(px, py, 255, 255, 255, cov * clamp(d + border_w + 0.35) * 0.98)
+                # Subtle top bright sheen for glossy acrylic crispness
+                t = clamp((py - y) / max(1, h))
+                fr = fill_rgb[0] * (1 - 0.02 * t)
+                fg = fill_rgb[1] * (1 - 0.025 * t)
+                fb = fill_rgb[2]
+                cv.blend_px(px, py, fr, fg, fb, fill_alpha * cov)
+                # Inner 1px crisp pure white rim + outer sharp lavender hairline border
+                if -(border_w + 1.5) < d <= -border_w:
+                    cv.blend_px(px, py, 255, 255, 255, cov * 0.95)
+                if d > -(border_w + 0.5):
+                    cv.blend_px(px, py, border_rgb[0], border_rgb[1], border_rgb[2], cov * clamp(d + border_w + 0.35) * 0.92)
 
 
-def draw_filled_rrect(cv, x, y, w, h, rtl, rtr, rbr, rbl, color_fn, border_w=0.0, border_rgba=(255, 255, 255, 0.88), shadow_rgba=None):
+def draw_filled_rrect(cv, x, y, w, h, rtl, rtr, rbr, rbl, color_fn, border_w=0.0, border_rgba=(255, 255, 255, 0.92), shadow_rgba=None):
     if shadow_rgba:
         sr, sg, sb, sa_max = shadow_rgba
         for py in range(max(0, y - 2), min(cv.h, y + h + 11)):
@@ -283,7 +361,22 @@ def draw_circle_aa(cv, cx, cy, rad, cr, cg, cb, ca=1.0, stroke=None):
             if cov > 0: cv.blend_px(px, py, cr, cg, cb, ca * cov)
 
 
-def draw_crisp_heart(cv, cx, cy, half_w, cr, cg, cb, ca=0.98):
+def draw_four_point_star(cv, cx, cy, r_outer, r_inner, cr, cg, cb, ca=0.95):
+    """Crisp 4-point anime sparkle star (zero blur!)."""
+    pad = int(r_outer) + 2
+    for py in range(max(0, int(cy) - pad), min(cv.h, int(cy) + pad + 1)):
+        for px in range(max(0, int(cx) - pad), min(cv.w, int(cx) + pad + 1)):
+            dx = abs(px + 0.5 - cx)
+            dy = abs(py + 0.5 - cy)
+            # Diamond-pinched 4-point star SDF approximation
+            v = (dx / r_outer) ** 0.62 + (dy / r_outer) ** 0.62
+            dist = (v - 1.0) * r_outer * 0.55
+            cov = clamp(0.65 - dist)
+            if cov > 0:
+                cv.blend_px(px, py, cr, cg, cb, ca * cov)
+
+
+def draw_crisp_heart(cv, cx, cy, half_w, cr, cg, cb, ca=1.0):
     inv_sq2 = 0.70710678; s = half_w * 0.72
     for py in range(int(cy - half_w * 2), int(cy + half_w * 2 + 2)):
         for px in range(int(cx - half_w * 2), int(cx + half_w * 2 + 2)):
@@ -298,95 +391,110 @@ def draw_crisp_heart(cv, cx, cy, half_w, cr, cg, cb, ca=0.98):
 
 
 def draw_health_icons(cv):
-    c = (44, 30, 82)  # Higher contrast deep plum ink
-    draw_crisp_heart(cv, 249.0, 314.0, 5.2, *c, 0.98)
-    draw_circle_aa(cv, 329, 311.0, 2.9, *c, 0.98)
-    draw_circle_aa(cv, 329, 317.0, 1.9, *c, 0.98)
-    draw_circle_aa(cv, 336, 309.0, 2.9, *c, 0.98)
-    draw_circle_aa(cv, 336, 315.0, 1.9, *c, 0.98)
-
-    draw_circle_aa(cv, 249, 343, 6.4, *c, 0.98, stroke=2.0)
-    draw_line_aa(cv, 249, 343, 249, 338.8, 2.0, *c, 0.98)
-    draw_line_aa(cv, 249, 343, 252.5, 345, 2.0, *c, 0.98)
-
-    cx, cy = 332.5, 345.0
-    for py in range(334, 353):
-        for px in range(324, 342):
+    """Crisp colored accent icons inside 2x2 health card (x:222, y:330, w:180, h:70)."""
+    # Heart (coral red accent)
+    draw_crisp_heart(cv, 246.0, 349.5, 5.8, 232, 74, 102, 1.0)
+    # Footsteps (indigo violet accent)
+    c_step = (92, 74, 198)
+    draw_circle_aa(cv, 329, 346.5, 3.2, *c_step, 1.0)
+    draw_circle_aa(cv, 329, 353.0, 2.1, *c_step, 1.0)
+    draw_circle_aa(cv, 336.5, 344.5, 3.2, *c_step, 1.0)
+    draw_circle_aa(cv, 336.5, 351.0, 2.1, *c_step, 1.0)
+    # Sit timer clock (deep plum)
+    c_clk = (66, 52, 134)
+    draw_circle_aa(cv, 246, 381.0, 6.8, *c_clk, 1.0, stroke=2.1)
+    draw_line_aa(cv, 246, 381.0, 246, 376.4, 2.1, *c_clk, 1.0)
+    draw_line_aa(cv, 246, 381.0, 249.8, 383.2, 2.1, *c_clk, 1.0)
+    # Water drop (clear sky blue)
+    c_wat = (56, 148, 232)
+    cx, cy = 332.5, 383.0
+    for py in range(371, 392):
+        for px in range(323, 342):
             dx, dy = px + 0.5 - cx, py + 0.5 - cy
-            d = (math.hypot(dx, dy) - 5.3) if dy >= 0 else (math.hypot(dx, dy + 8.2) if dy < -8.2 else abs(dx) - 5.3 * (1.0 - clamp(-dy / 8.2)))
+            d = (math.hypot(dx, dy) - 5.6) if dy >= 0 else (math.hypot(dx, dy + 8.6) if dy < -8.6 else abs(dx) - 5.6 * (1.0 - clamp(-dy / 8.6)))
             cov = clamp(0.6 - d)
-            if cov > 0: cv.blend_px(px, py, *c, cov * 0.98)
+            if cov > 0: cv.blend_px(px, py, *c_wat, cov)
 
 
 def draw_shortcut_tiles(cv):
+    """Crisp saturated dual shortcut tiles inside card (x:222, y:408, w:180, h:86)."""
     def eat_grad(u, v, px, py):
-        t = clamp(u * 0.45 + v * 0.75)
-        r, g, b = 255 * (1 - t) + 224 * t, 168 * (1 - t) + 96 * t, 146 * (1 - t) + 88 * t
-        spec = max(0.0, 1.0 - v * 3.0) * 0.20
+        t = clamp(u * 0.35 + v * 0.8)
+        r, g, b = 255 * (1 - t) + 220 * t, 140 * (1 - t) + 74 * t, 118 * (1 - t) + 72 * t
+        spec = max(0.0, 1.0 - v * 3.5) * 0.14
         return (r * (1 - spec) + 255 * spec, g * (1 - spec) + 255 * spec, b * (1 - spec) + 255 * spec, 1.0)
 
-    draw_filled_rrect(cv, 236, 377, 70, 62, 17, 17, 17, 17, eat_grad, border_w=1.5, border_rgba=(255, 255, 255, 0.85), shadow_rgba=(215, 92, 82, 0.28))
-    cx, cy = 271.0, 399.0
-    for py in range(398, 413):
-        for px in range(256, 287):
+    draw_filled_rrect(cv, 234, 417, 72, 68, 18, 18, 18, 18, eat_grad, border_w=1.5, border_rgba=(255, 255, 255, 0.90), shadow_rgba=(205, 76, 70, 0.30))
+    cx, cy = 270.0, 441.5
+    for py in range(440, 456):
+        for px in range(255, 286):
             dist = math.hypot(px + 0.5 - cx, py + 0.5 - cy)
-            if dist <= 10.6: cv.blend_px(px, py, 255, 255, 255, 0.28 * clamp(10.6 - dist))
-            ring = clamp(1.3 - abs(dist - 10.0))
-            if ring > 0: cv.blend_px(px, py, 255, 255, 255, 0.99 * ring)
-    draw_line_aa(cv, 260.5, 399, 281.5, 399, 2.2, 255, 255, 255, 0.99)
-    for sx in (266.0, 271.0, 276.0):
-        draw_line_aa(cv, sx, 394.5, sx + 0.6, 389.5, 2.0, 255, 255, 255, 0.98)
+            if dist <= 11.0: cv.blend_px(px, py, 255, 255, 255, 0.28 * clamp(11.0 - dist))
+            ring = clamp(1.35 - abs(dist - 10.4))
+            if ring > 0: cv.blend_px(px, py, 255, 255, 255, 1.0 * ring)
+    draw_line_aa(cv, 259.2, 441.5, 280.8, 441.5, 2.4, 255, 255, 255, 1.0)
+    for sx in (264.8, 270.0, 275.2):
+        draw_line_aa(cv, sx, 436.5, sx + 0.6, 431.2, 2.2, 255, 255, 255, 1.0)
 
     def rem_grad(u, v, px, py):
-        t = clamp(u * 0.45 + v * 0.75)
-        r, g, b = 152 * (1 - t) + 86 * t, 156 * (1 - t) + 66 * t, 252 * (1 - t) + 196 * t
-        spec = max(0.0, 1.0 - v * 3.0) * 0.20
+        t = clamp(u * 0.35 + v * 0.8)
+        r, g, b = 128 * (1 - t) + 76 * t, 132 * (1 - t) + 60 * t, 248 * (1 - t) + 196 * t
+        spec = max(0.0, 1.0 - v * 3.5) * 0.14
         return (r * (1 - spec) + 255 * spec, g * (1 - spec) + 255 * spec, b * (1 - spec) + 255 * spec, 1.0)
 
-    draw_filled_rrect(cv, 319, 377, 70, 62, 17, 17, 17, 17, rem_grad, border_w=1.5, border_rgba=(255, 255, 255, 0.85), shadow_rgba=(92, 72, 192, 0.28))
-    bx, by = 354.0, 398.0
-    draw_circle_aa(cv, bx, by - 2.0, 6.6, 255, 255, 255, 0.28)
-    draw_circle_aa(cv, bx, by - 2.0, 6.6, 255, 255, 255, 0.99, stroke=2.0)
-    draw_line_aa(cv, bx - 8.8, by + 5.8, bx + 8.8, by + 5.8, 2.3, 255, 255, 255, 0.99)
-    draw_line_aa(cv, bx - 6.6, by - 2.0, bx - 8.2, by + 5.8, 2.1, 255, 255, 255, 0.99)
-    draw_line_aa(cv, bx + 6.6, by - 2.0, bx + 8.2, by + 5.8, 2.1, 255, 255, 255, 0.99)
-    draw_circle_aa(cv, bx, by + 8.8, 2.1, 255, 255, 255, 0.99)
+    draw_filled_rrect(cv, 318, 417, 72, 68, 18, 18, 18, 18, rem_grad, border_w=1.5, border_rgba=(255, 255, 255, 0.90), shadow_rgba=(80, 62, 184, 0.30))
+    bx, by = 354.0, 440.5
+    draw_circle_aa(cv, bx, by - 2.0, 7.0, 255, 255, 255, 0.28)
+    draw_circle_aa(cv, bx, by - 2.0, 7.0, 255, 255, 255, 1.0, stroke=2.2)
+    draw_line_aa(cv, bx - 9.2, by + 6.0, bx + 9.2, by + 6.0, 2.5, 255, 255, 255, 1.0)
+    draw_line_aa(cv, bx - 7.0, by - 2.0, bx - 8.6, by + 6.0, 2.3, 255, 255, 255, 1.0)
+    draw_line_aa(cv, bx + 7.0, by - 2.0, bx + 8.6, by + 6.0, 2.3, 255, 255, 255, 1.0)
+    draw_circle_aa(cv, bx, by + 9.2, 2.3, 255, 255, 255, 1.0)
 
 
 def bake_bg_skeleton():
-    W, H = 432, 466
-    cv = Canvas(W, H, (214, 200, 248, 1.0))
+    """Full native 432x514 REDMI Watch 6 canvas — razor sharp, zero fog!"""
+    W, H = 432, 514
+    cv = Canvas(W, H, (206, 192, 246, 1.0))
 
-    # Crisper, slightly richer pastel diagonal bands (less washed out on AMOLED)
+    # Crisp clean diagonal pastel color-block backdrop (richer & sharper transitions, no washed-out glare)
     for y in range(H):
         for x in range(W):
-            s = x * 0.62 + y * 0.84
-            if s < 168: r, g, b = 196.0, 231.0, 250.0
-            elif s < 340:
-                t = smoothstep(167, 169, s)
-                r, g, b = 196 * (1 - t) + 214 * t, 231 * (1 - t) + 200 * t, 250.0
-            elif s < 485:
-                t = smoothstep(339, 341, s)
-                r, g, b = 214 * (1 - t) + 252 * t, 200 * (1 - t) + 225 * t, 250 * (1 - t) + 202 * t
+            s = x * 0.62 + y * 0.80
+            if s < 176:
+                r, g, b = 178.0, 220.0, 250.0
+            elif s < 358:
+                t = smoothstep(175.0, 177.0, s)
+                r, g, b = 178 * (1 - t) + 196 * t, 220 * (1 - t) + 184 * t, 250.0 * (1 - t) + 246 * t
+            elif s < 516:
+                t = smoothstep(357.0, 359.0, s)
+                r, g, b = 196 * (1 - t) + 248 * t, 184 * (1 - t) + 210 * t, 246 * (1 - t) + 194 * t
             else:
-                t = smoothstep(484, 486, s)
-                r, g, b = 252 * (1 - t) + 248 * t, 225 * (1 - t) + 208 * t, 202 * (1 - t) + 226 * t
-            d1 = math.hypot((x - 95) / 260.0, (y - 65) / 260.0)
-            g1 = max(0.0, 1.0 - d1) ** 2 * 0.28
-            d2 = math.hypot((x - 360) / 240.0, (y - 420) / 230.0)
-            g2 = max(0.0, 1.0 - d2) ** 2 * 0.24
-            r = r * (1 - g1) + 255 * g1; g = g * (1 - g1) + 255 * g1; b = b * (1 - g1) + 255 * g1
-            r = r * (1 - g2) + 255 * g2; g = g * (1 - g2) + 246 * g2; b = b * (1 - g2) + 236 * g2
+                t = smoothstep(515.0, 517.0, s)
+                r, g, b = 248 * (1 - t) + 240 * t, 210 * (1 - t) + 192 * t, 194 * (1 - t) + 224 * t
             i = y * W + x
             cv.r[i], cv.g[i], cv.b[i], cv.a[i] = r, g, b, 1.0
 
-    # Central Hero Scene Frame (x:8, y:72, w:416, h:214, r:32) - clearer sky, sharper clouds & crisp white border
-    fx, fy, fw, fh, fr = 8, 72, 416, 214, 32
+    # Crisp diagonal subtle white pinstripe accents on backdrop
+    for off in (176.0, 358.0, 516.0):
+        for y in range(H):
+            x_exact = (off - y * 0.80) / 0.62
+            ix = int(round(x_exact))
+            for dx in range(-2, 3):
+                px = ix + dx
+                if 0 <= px < W:
+                    d = abs(px - x_exact)
+                    if d < 1.3:
+                        cv.blend_px(px, y, 255, 255, 255, 0.55 * (1.0 - d / 1.3))
+
+    # Central Hero Scene Frame (x:10, y:88, w:412, h:230, r:34)
+    # Rich, CLEAR starry twilight-indigo/lavender sky — ZERO foggy blur clouds!
+    fx, fy, fw, fh, fr = 10, 88, 412, 230, 34
     for py in range(fy - 3, fy + fh + 13):
         for px in range(max(0, fx - 6), min(W, fx + fw + 6)):
             d = sdf_rrect(px + 0.5, py + 0.5 - 4.0, fx, fy, fw, fh, fr, fr, fr, fr)
-            if 0 < d < 12.0:
-                cv.blend_px(px, py, 58, 42, 112, 0.16 * math.exp(-(d * d) / 34.0))
+            if 0 < d < 11.0:
+                cv.blend_px(px, py, 40, 26, 86, 0.24 * math.exp(-(d * d) / 28.0))
 
     for py in range(fy - 1, fy + fh + 2):
         for px in range(fx - 1, fx + fw + 2):
@@ -394,112 +502,154 @@ def bake_bg_skeleton():
             if d >= 1.0: continue
             cov = clamp(0.5 - d)
             u = (px - fx) / fw; v = (py - fy) / fh
-            # Richer clear anime sky gradient
-            if v < 0.50:
-                t = v / 0.50
-                sr, sg, sb = 148 * (1 - t) + 196 * t, 188 * (1 - t) + 186 * t, 246 * (1 - t) + 246 * t
-            elif v < 0.84:
-                t = (v - 0.50) / 0.34
-                sr, sg, sb = 196 * (1 - t) + 244 * t, 186 * (1 - t) + 214 * t, 246 * (1 - t) + 232 * t
+
+            # Deep crisp anime starry-twilight sky so pale-lavender hair pops like a jewel!
+            if v < 0.45:
+                t = v / 0.45
+                sr = 58 * (1 - t) + 84 * t
+                sg = 66 * (1 - t) + 82 * t
+                sb = 152 * (1 - t) + 178 * t
+            elif v < 0.80:
+                t = (v - 0.45) / 0.35
+                sr = 84 * (1 - t) + 132 * t
+                sg = 82 * (1 - t) + 108 * t
+                sb = 178 * (1 - t) + 206 * t
             else:
-                t = (v - 0.84) / 0.16
-                sr, sg, sb = 244 * (1 - t) + 252 * t, 214 * (1 - t) + 230 * t, 232 * (1 - t) + 210 * t
+                t = (v - 0.80) / 0.20
+                sr = 132 * (1 - t) + 188 * t
+                sg = 108 * (1 - t) + 136 * t
+                sb = 206 * (1 - t) + 216 * t
 
-            sh = max(0.0, 1.0 - math.hypot((u - 0.22) * 1.4, (v - 0.22) * 1.2)) ** 2 * 0.45
-            sr = sr * (1 - sh) + 255 * sh; sg = sg * (1 - sh) + 252 * sh; sb = sb * (1 - sh) + 244 * sh
+            # Clean crisp geometric radial aurora band behind character center (x~218, y~204)
+            dc = math.hypot((u - 0.50) * 1.15, (v - 0.48) * 1.15)
+            if dc < 0.65:
+                glow = ((1.0 - dc / 0.65) ** 2) * 0.28
+                sr = sr * (1 - glow) + 208 * glow
+                sg = sg * (1 - glow) + 186 * glow
+                sb = sb * (1 - glow) + 255 * glow
 
-            # Crisper cloud edges (less misty)
-            for cx, cy, rx, ry, op in (
-                (82, 122, 66, 20, 0.78), (126, 130, 46, 17, 0.68),
-                (338, 118, 68, 20, 0.76), (294, 127, 44, 15, 0.62),
-            ):
-                dc = math.hypot((px - cx) / rx, (py - cy) / ry)
-                if dc < 1.15:
-                    ca = op * smoothstep(1.15, 0.45, dc)
-                    sr = sr * (1 - ca) + 255 * ca; sg = sg * (1 - ca) + 252 * ca; sb = sb * (1 - ca) + 255 * ca
-
-            # Cleaner layered pastel hills
-            hy1 = 222 + math.sin(u * 4.4 + 0.6) * 12.0
-            if py > hy1 - 5:
-                ha = smoothstep(hy1 - 5, hy1 + 5, py) * 0.68
-                sr = sr * (1 - ha) + 184 * ha; sg = sg * (1 - ha) + 168 * ha; sb = sb * (1 - ha) + 232 * ha
-            hy2 = 246 + math.sin(u * 3.8 + 2.4) * 10.0
-            if py > hy2 - 5:
-                ha = smoothstep(hy2 - 5, hy2 + 5, py) * 0.74
-                sr = sr * (1 - ha) + 238 * ha; sg = sg * (1 - ha) + 196 * ha; sb = sb * (1 - ha) + 214 * ha
-
-            # Crisp subtle sparkle bokeh
-            for bx, by, br, bc, bo in (
-                (58, 106, 20, (255, 255, 255), 0.34), (160, 182, 16, (255, 246, 222), 0.32),
-                (366, 190, 22, (255, 255, 255), 0.28), (300, 244, 18, (255, 232, 238), 0.34),
-            ):
-                db = math.hypot(px - bx, py - by) / br
-                if db < 1.15:
-                    ba = bo * smoothstep(1.15, 0.65, db)
-                    sr = sr * (1 - ba) + bc[0] * ba; sg = sg * (1 - ba) + bc[1] * ba; sb = sb * (1 - ba) + bc[2] * ba
+            # Clean crisp layered vector mountain/horizon silhouettes at bottom (sharp 1.5px AA edge, zero fog!)
+            hy1 = 256 + math.sin(u * 4.5 + 0.8) * 11.0 + math.cos(u * 8.2) * 3.5
+            if py > hy1 - 1.5:
+                ha = clamp((py - (hy1 - 1.0)) * 0.65) * 0.72
+                sr = sr * (1 - ha) + 92 * ha
+                sg = sg * (1 - ha) + 74 * ha
+                sb = sb * (1 - ha) + 158 * ha
+            hy2 = 282 + math.sin(u * 3.6 + 2.6) * 9.0
+            if py > hy2 - 1.5:
+                ha = clamp((py - (hy2 - 1.0)) * 0.65) * 0.82
+                sr = sr * (1 - ha) + 122 * ha
+                sg = sg * (1 - ha) + 92 * ha
+                sb = sb * (1 - ha) + 178 * ha
 
             cv.blend_px(px, py, sr, sg, sb, cov)
-            if d > -2.6:
-                cv.blend_px(px, py, 255, 255, 255, cov * clamp(d + 2.2) * 0.98)
 
-    # 4 Crisp frosted glass cards
-    draw_glass_card(cv, 46, 8, 166, 58, 20, tint_alpha=0.54, border_w=1.8)
-    draw_glass_card(cv, 34, 296, 174, 152, 30, tint_alpha=0.54, border_w=1.8)
-    draw_glass_card(cv, 224, 296, 178, 64, 20, tint_alpha=0.56, border_w=1.8)
-    draw_glass_card(cv, 224, 368, 178, 80, 24, tint_alpha=0.56, border_w=1.8)
+    # Crisp celestial orbit arc & sharp anime 4-point stars inside the sky frame
+    for py in range(fy + 4, fy + fh - 4):
+        for px in range(fx + 4, fx + fw - 4):
+            if sdf_rrect(px + 0.5, py + 0.5, fx, fy, fw, fh, fr, fr, fr, fr) > -3.0:
+                continue
+            # Thin crisp tilted orbit ellipse
+            lx, ly = px + 0.5 - 216.0, py + 0.5 - 196.0
+            ang = math.radians(-14.0)
+            ux = lx * math.cos(ang) - ly * math.sin(ang)
+            uy = lx * math.sin(ang) + ly * math.cos(ang)
+            rx, ry = 178.0, 56.0
+            norm = math.hypot(ux / rx, uy / ry)
+            if norm > 0.1:
+                grad = math.hypot(ux / (rx * rx), uy / (ry * ry))
+                dist = abs(norm - 1.0) / (grad + 1e-6)
+                if dist < 1.3:
+                    cv.blend_px(px, py, 232, 224, 255, 0.34 * clamp(1.3 - dist))
 
-    # Crisp divider inside mood+date card at y=381
-    for py in range(380, 383):
-        for px in range(36, 206):
-            cv.blend_px(px, py, 255, 255, 255, 0.98 if py == 381 else 0.35)
+    # Crisp twinkling 4-point stars & pinpoint stars
+    for sx, sy, sr, col in (
+        (56, 124, 9.5, (255, 250, 220)),
+        (110, 152, 6.0, (235, 244, 255)),
+        (340, 134, 8.5, (255, 244, 206)),
+        (316, 220, 6.5, (255, 230, 248)),
+        (78, 200, 5.5, (224, 238, 255)),
+        (146, 114, 5.0, (255, 255, 255)),
+        (356, 260, 5.5, (255, 248, 224)),
+    ):
+        draw_four_point_star(cv, sx, sy, sr, sr * 0.25, *col, 0.94)
+
+    for sx, sy, sr in (
+        (42, 162, 1.8), (88, 112, 1.5), (132, 184, 1.6), (308, 112, 1.8),
+        (352, 174, 1.5), (62, 236, 1.4), (332, 244, 1.7), (168, 136, 1.4),
+    ):
+        draw_circle_aa(cv, sx, sy, sr, 255, 252, 244, 0.85)
+
+    # Crisp 2.4px pure white rim around hero frame
+    for py in range(fy - 1, fy + fh + 2):
+        for px in range(fx - 1, fx + fw + 2):
+            d = sdf_rrect(px + 0.5, py + 0.5, fx, fy, fw, fh, fr, fr, fr, fr)
+            if -2.8 < d < 0.8:
+                cov = clamp(0.5 - d) * clamp(d + 2.6)
+                cv.blend_px(px, py, 255, 255, 255, 0.98 * cov)
+
+    # 4 Razor-crisp porcelain-white cards (full 432x514 spacious layout!)
+    # 1. Top-left battery & greeting card (avoid top-left R=66 corner cleanly)
+    draw_crisp_card(cv, 46, 14, 180, 64, 22)
+    # 2. Bottom-left mood + date card
+    draw_crisp_card(cv, 30, 330, 180, 164, 30)
+    # 3. Bottom-right 2x2 health card
+    draw_crisp_card(cv, 222, 330, 180, 70, 22)
+    # 4. Bottom-right dual shortcuts card
+    draw_crisp_card(cv, 222, 408, 180, 86, 26)
+
+    # Crisp lavender hairline divider inside mood+date card at y=422
+    for py in range(421, 423):
+        for px in range(44, 196):
+            cv.blend_px(px, py, 198, 184, 238, 0.90 if py == 421 else 0.45)
 
     draw_health_icons(cv)
     draw_shortcut_tiles(cv)
 
+    # Subtle crisp bottom pill at y=503 (inside 514px screen!)
     draw_filled_rrect(
-        cv, 178, 456, 76, 4, 2, 2, 2, 2,
-        lambda u, v, px, py: (255, 255, 255, 0.90),
-        shadow_rgba=(68, 52, 118, 0.14)
+        cv, 178, 503, 76, 4, 2, 2, 2, 2,
+        lambda u, v, px, py: (255, 255, 255, 0.95),
+        shadow_rgba=(60, 44, 114, 0.16)
     )
 
     write_png_rgba(os.path.join(OUT_IMG, "bg_skeleton.png"), W, H, cv.to_rgba_bytes(), rgb_only=True)
 
 
 def bake_time_frost():
-    W, H = 196, 72
+    """Crisp high-opacity porcelain-white time plaque docked cleanly at bottom-left of hero frame."""
+    W, H = 198, 76
     cv = Canvas(W, H, (0, 0, 0, 0))
     for py in range(H):
         for px in range(W):
-            d = sdf_rrect(px + 0.5, py + 0.5, 0, 0, W, H, 0, 26, 22, 30)
+            d = sdf_rrect(px + 0.5, py + 0.5, 0, 0, W, H, 0, 26, 22, 32)
             if d < 1.0:
                 cov = clamp(0.5 - d)
-                spec = max(0.0, 1.0 - py / 18.0) * 0.10
-                cv.blend_px(px, py, 249, 246, 255, (0.68 + spec) * cov)
-                if d > -1.8 and (py < 3 or px > W - 3 or (px > W - 26 and py < 26)):
-                    cv.blend_px(px, py, 255, 255, 255, clamp(d + 1.5) * 0.95 * cov)
+                cv.blend_px(px, py, 253, 251, 255, 0.94 * cov)
+                if d > -2.0 and (py < 3 or px > W - 3 or (px > W - 28 and py < 28)):
+                    cv.blend_px(px, py, 255, 255, 255, clamp(d + 1.8) * 0.98 * cov)
     write_png_rgba(os.path.join(OUT_IMG, "time_frost.png"), W, H, cv.to_rgba_bytes(), rgb_only=False)
 
 
 def bake_badge_ring():
-    """102x80 overlay at (298, 2): shifted down 3px so tilted halo never clips top screen edge!"""
+    """102x80 crisp circular porcelain badge + sharp indigo halo at (294, 8)."""
     W, H = 102, 80
     cv = Canvas(W, H, (0, 0, 0, 0))
-    cx, cy = 51.0, 38.0
+    cx, cy = 51.0, 40.0
     for py in range(H):
         for px in range(W):
             dist = math.hypot(px + 0.5 - cx, py + 0.5 - cy)
-            if dist < 31.5:
-                cov = clamp(30.2 - dist)
-                t = clamp(dist / 30.2)
-                cv.blend_px(px, py, 255 * (1 - t) + 220 * t, 255 * (1 - t) + 206 * t, 255 * (1 - t) + 250 * t, 0.94 * cov)
-            ring = clamp(1.35 - abs(dist - 29.8))
+            if dist < 32.0:
+                cov = clamp(31.0 - dist)
+                cv.blend_px(px, py, 253, 250, 255, 0.96 * cov)
+            ring = clamp(1.5 - abs(dist - 30.6))
             if ring > 0:
-                cv.blend_px(px, py, 255, 255, 255, 0.98 * ring)
+                cv.blend_px(px, py, 162, 140, 224, 0.95 * ring)
 
-    hcx, hcy = 51.0, 19.0
+    hcx, hcy = 51.0, 19.5
     ang = math.radians(15.0)
     ca, sa = math.cos(ang), math.sin(ang)
-    rx, ry = 39.0, 10.5
+    rx, ry = 37.5, 10.0
     for py in range(H):
         for px in range(W):
             lx, ly = px + 0.5 - hcx, py + 0.5 - hcy
@@ -508,36 +658,41 @@ def bake_badge_ring():
             if norm > 0.05:
                 grad = math.hypot(ux / (rx * rx), uy / (ry * ry))
                 dist = abs(norm - 1.0) / (grad + 1e-6)
-                if dist < 5.0:
-                    cv.blend_px(px, py, 166, 140, 248, 0.36 * math.exp(-(dist * dist) / 9.0))
-                    core = clamp(1.55 - dist)
-                    if core > 0: cv.blend_px(px, py, 146, 120, 232, 0.96 * core)
+                if dist < 3.4:
+                    cv.blend_px(px, py, 255, 255, 255, 0.55 * clamp(3.0 - dist) / 2.2)
+                    core = clamp(1.65 - dist)
+                    if core > 0: cv.blend_px(px, py, 114, 86, 218, 0.98 * core)
     write_png_rgba(os.path.join(OUT_IMG, "badge_ring.png"), W, H, cv.to_rgba_bytes(), rgb_only=False)
 
 
 def bake_sprites():
-    # Exact 1:1 native pixel match (238x238 hero, 64x64 mini) + full 24-bit color + crisp unsharp mask
+    # Exact 1:1 native 246x246 hero sprites: contrast-boosted + unsharp mask + 2.2px white sticker outline!
     for name in ("watchface", "stretch", "hungry", "care", "poke_shy", "poke_pout", "happy"):
         sw, sh, sbuf = read_png_rgba(os.path.join(SRC_ASSETS, f"{name}.png"))
         bot_y = sh - 1
         while bot_y > 0:
             if any(sbuf[(bot_y * sw + x) * 4 + 3] > 20 for x in range(sw)): break
             bot_y -= 1
-        sz = 238
+        sz = 246
         scaled = resize_area_rgba(sw, sh, sbuf, sz, sz)
-        scaled = unsharp_mask_rgba(sz, sz, scaled, amount=0.58)
-        shift_y = max(0, sz - int(round((bot_y + 1) * float(sz) / sh)))
+        scaled = enhance_anime_contrast(sz, sz, scaled, contrast=1.18, sat=1.12, dark_pull=0.14)
+        scaled = unsharp_mask_rgba(sz, sz, scaled, amount=0.72)
+        shift_y = max(0, sz - int(round((bot_y + 1) * float(sz) / sh)) - 4)
         aligned = bytearray(sz * sz * 4)
         for y in range(sz):
             sy = y - shift_y
             if 0 <= sy < sz:
                 aligned[y * sz * 4:(y + 1) * sz * 4] = scaled[sy * sz * 4:(sy + 1) * sz * 4]
-        write_png_rgba(os.path.join(OUT_IMG, f"hero_{name}.png"), sz, sz, aligned)
+        outlined = add_sticker_outline(sz, sz, aligned, stroke_r=2.3, shadow_dy=3, shadow_r=4.2)
+        write_png_rgba(os.path.join(OUT_IMG, f"hero_{name}.png"), sz, sz, outlined)
 
+    # Crisp 64x64 mini sprites with contrast boost + subtle 1.3px sticker edge
     for name in ("happy", "stretch", "hungry", "care", "poke_shy", "poke_pout"):
         sw, sh, sbuf = read_png_rgba(os.path.join(SRC_ASSETS, f"{name}.png"))
         mbuf = resize_area_rgba(sw, sh, sbuf, 64, 64)
-        mbuf = unsharp_mask_rgba(64, 64, mbuf, amount=0.45)
+        mbuf = enhance_anime_contrast(64, 64, mbuf, contrast=1.15, sat=1.10, dark_pull=0.12)
+        mbuf = unsharp_mask_rgba(64, 64, mbuf, amount=0.55)
+        mbuf = add_sticker_outline(64, 64, mbuf, stroke_r=1.3, shadow_dy=1, shadow_r=2.0)
         write_png_rgba(os.path.join(OUT_IMG, f"mini_{name}.png"), 64, 64, mbuf)
 
 
@@ -547,4 +702,4 @@ if __name__ == "__main__":
     bake_badge_ring()
     bake_sprites()
     tot = sum(os.path.getsize(os.path.join(OUT_IMG, fn)) for fn in os.listdir(OUT_IMG))
-    print(f"Baked razor-sharp 1:1 24-bit assets! Total: {tot/1024:.1f} KB")
+    print(f"Baked v0.2.0 432x514 ultra-crisp assets! Total: {tot/1024:.1f} KB")
