@@ -2,14 +2,6 @@
   <div class="page-root">
     <image class="bg-layer" src="/common/img/bg_skeleton.png" />
 
-    <!-- 右侧星夜晴空内高对比白字竖排水印（带深紫底字清晰可见） -->
-    <div class="name-col">
-      <text class="name-char">小</text>
-      <text class="name-char">啾</text>
-      <text class="name-char">啾</text>
-      <text class="name-en">CHIU</text>
-    </div>
-
     <!-- 破框中央主立绘（246x246 1:1 贴纸白边极锐版，点击可戳互动） -->
     <image
       class="hero-img"
@@ -221,7 +213,7 @@ export default {
     try {
       battery.getStatus({
         success: (res) => {
-          if (res && typeof res.level === 'number') {
+          if (res && typeof res.level === 'number' && res.level >= 0) {
             this.batteryPct = res.level <= 1 ? Math.round(res.level * 100) : Math.round(res.level)
           }
         },
@@ -335,35 +327,10 @@ export default {
   height: 514px;
 }
 
-/* 右侧星夜背景内高对比白字竖排水印 */
-.name-col {
-  position: absolute;
-  left: 368px;
-  top: 108px;
-  width: 44px;
-  height: 162px;
-  flex-direction: column;
-  align-items: center;
-}
-
-.name-char {
-  font-size: 29px;
-  font-weight: bold;
-  line-height: 36px;
-  color: #ffffff;
-}
-
-.name-en {
-  margin-top: 6px;
-  font-size: 12px;
-  font-weight: bold;
-  color: #ffeeb8;
-}
-
 /* 破框主立绘（严格 246x246 1:1 像素，带贴纸白边） */
 .hero-img {
   position: absolute;
-  left: 112px;
+  left: 144px;
   top: 72px;
   width: 246px;
   height: 246px;
