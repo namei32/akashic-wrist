@@ -1,0 +1,34 @@
+{
+  "package": "com.akashic.wrist",
+  "name": "啾啾手表",
+  "versionName": "0.1.0",
+  "versionCode": 1,
+  "minPlatformVersion": 1000,
+  "icon": "/common/icon.png",
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    { "name": "system.fetch" },
+    { "name": "system.vibrator" },
+    { "name": "system.storage" },
+    { "name": "system.device" },
+    { "name": "system.battery" }
+  ],
+  "config": {
+    "logLevel": "log",
+    "designWidth": 432,
+    "debug": false
+  },
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": {
+        "component": "index"
+      }
+    }
+  },
+  "display": {
+    "backgroundColor": "#ddd2fa"
+  }
+}
