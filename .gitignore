@@ -37,3 +37,4 @@ watchface-probe/build/
 watchface-probe/dist/
 *.bin
 *.face
+watchface/dist/
