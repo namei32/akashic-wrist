@@ -9,11 +9,21 @@
     "watch"
   ],
   "features": [
-    { "name": "system.fetch" },
-    { "name": "system.vibrator" },
-    { "name": "system.storage" },
-    { "name": "system.device" },
-    { "name": "system.battery" }
+    {
+      "name": "system.fetch"
+    },
+    {
+      "name": "system.vibrator"
+    },
+    {
+      "name": "system.storage"
+    },
+    {
+      "name": "system.device"
+    },
+    {
+      "name": "system.battery"
+    }
   ],
   "config": {
     "logLevel": "log",
@@ -29,6 +39,8 @@
     }
   },
   "display": {
+    "fullScreen": true,
+    "titleBar": false,
     "backgroundColor": "#ddd2fa"
   }
 }

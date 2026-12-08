@@ -5,11 +5,11 @@
   "description": "Akashic Wrist Xiaomi Vela QuickApp (REDMI Watch 6, 432x514)",
   "scripts": {
     "build": "aiot build",
-    "release": "aiot release"
+    "release": "aiot release",
+    "emu:shot": "node scripts/emu_test_and_shot.js"
   },
   "devDependencies": {
-    "aiot-toolkit": "1.1.4",
-    "@aiot-toolkit/emulator": "^0.0.15"
+    "aiot-toolkit": "1.1.4"
   },
   "dependencies": {
     "@aiot-toolkit/jsc": "^1.0.7"

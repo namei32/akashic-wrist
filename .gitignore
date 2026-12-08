@@ -29,3 +29,4 @@ __pycache__/
 .venv/
 watch-app/sign/
 watch-app/src/common/local_secret.js
+.emu-tools/

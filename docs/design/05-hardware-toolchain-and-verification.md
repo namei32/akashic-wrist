@@ -14,6 +14,7 @@
 | 模拟器探针 | 官方模拟器 `vela-miwear-watch-5.0`（`redmi_watch` 432×514）`onReady()` 自动双探针通过：`GET` 200（307ms）、`Bearer POST` 200（101ms），纯 ASCII 颜文字无缺字 | 2026-12-07，`SG-1` |
 | 真机网络通路 | 手表经手机蓝牙 TUN 联网时，访问 `*.ts.net` 会走手机公网 DNS 得 `NXDOMAIN`（`@system.fetch` 报 `code=300`）；改走 Tailnet IPv4 `http://100.98.48.39:2237` + Windows `tailscale serve --tcp=2237`（`tailnet only`）经 WireGuard `tun1` 加密可达 | 2026-12-07 23:24，`SG-1` 真机 `com.akashic.wrist.probe.release.0.1.2.rpk`（8.6 KB）命中 `GET /healthz` 200 与 `POST /sprite/ping` 200（Bearer 验权落盘 `bytes=67`） |
 | 侧载蓝牙互斥 | 经 AstroBox 侧载 `.rpk` 后，AstroBox 会抢占手表蓝牙通道导致「小米运动健康」报 `errorCode: 2011` 断网；退出 AstroBox 后台进程待「小米运动健康」重连后恢复正常 | 2026-12-07，`SG-1` 真机排障 |
+| 模拟器可视高度与自动截屏 | 官方 `vela-miwear-watch-5.0` 镜像屏幕底部 `y=466..513` 保留 48px 系统导航区，快应用安全可视高度为 `432 × 466 px`；经隔离 `.emu-tools`（`@aiot-toolkit/emulator@2.0.5`）可全自动启动、推包、模拟点击并 gRPC 抓屏；物理真机固件不支持蓝牙远程抓屏 | 2026-12-08，`SG-3` 模拟器实测（`sg3_home.png` / `sg3_eat_modal.png`） |
 
 ### B. 外部参考线索（来自 `kllss/redmi-watch-6-vela-input`，待本机复核）
 

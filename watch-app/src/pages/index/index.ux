@@ -1,9 +1,9 @@
 <template>
   <stack class="screen">
-    <!-- Layer 0: 432x514 预烘焙优香风斜拼粉彩 + 柔焦晴空 + 真高斯毛玻璃骨架 -->
+    <!-- Layer 0: 432x466 安全可视区预烘焙优香风毛玻璃骨架 -->
     <image class="bg-layer" src="/common/img/bg_skeleton.png" />
 
-    <!-- Layer 1: 主画框右侧竖排副标（处于人物后方，形成景深压字） -->
+    <!-- Layer 1: 主画框右侧竖排副标（人物后方景深层） -->
     <div class="vname-box">
       <text class="vname-char">小</text>
       <text class="vname-char">啾</text>
@@ -11,10 +11,10 @@
       <text class="vname-sub">CHIU</text>
     </div>
 
-    <!-- Layer 2: 前景破框人物（头顶自然冲出 y=80 主画框白边，底部齐平 y=319） -->
+    <!-- Layer 2: 前景破框人物（头顶冲出 y=72 画框白边，底部齐平 y=285） -->
     <image class="hero-char" src="{{ heroImg }}" onclick="onPoke" />
 
-    <!-- Layer 3: 左下前景毛玻璃时间垫块 + 超大清晰实时时间 -->
+    <!-- Layer 3: 左下前景毛玻璃时间垫块 + 实时时间 -->
     <image class="time-frost" src="/common/img/time_frost.png" />
     <div class="time-wrap">
       <text class="clock-txt">{{ clockStr }}</text>
@@ -26,11 +26,11 @@
       <text class="greet-txt">{{ greetLine }}</text>
     </div>
 
-    <!-- Layer 5: 右上圆形破框徽章（斜发光环 + 圆角小表情） -->
+    <!-- Layer 5: 右上圆形破框徽章 -->
     <image class="badge-ring" src="/common/img/badge_ring.png" />
     <image class="badge-avatar" src="{{ badgeImg }}" onclick="onPoke" />
 
-    <!-- Layer 6: 左下双段卡（上半心情/颜文字/小图 + 下半真实日期/秒数） -->
+    <!-- Layer 6: 左下双段卡（上半心情 + 下半真实日期与秒数） -->
     <div class="mood-top-area" onclick="cycleScene">
       <text class="mood-kicker">当前心情</text>
       <text class="mood-val">{{ moodWord }}</text>
@@ -46,27 +46,25 @@
       <text class="sec-txt">{{ secStr }}</text>
     </div>
 
-    <!-- Layer 7: 右中 2x2 身体数据数值（紧邻烘焙深梅紫图标右侧） -->
+    <!-- Layer 7: 右中 2x2 身体数据 -->
     <text class="m-num m-hr">{{ hrVal }}</text>
     <text class="m-num m-step">{{ stepVal }}</text>
     <text class="m-num m-sit">{{ sitVal }}</text>
     <text class="m-num m-water">{{ waterVal }}</text>
 
-    <!-- Layer 8: 右下双快捷大图标热区与标签（饿了 + 提醒） -->
+    <!-- Layer 8: 右下双快捷按钮热区（饿了 + 提醒） -->
     <div class="tile-hit tile-eat-hit" onclick="onTapEat">
       <text class="tile-txt">饿了</text>
     </div>
-
     <div class="tile-hit tile-rem-hit" onclick="onTapRemind">
       <text class="tile-txt">提醒</text>
     </div>
 
-    <!-- 未读角标（unreadCount > 0 时显示） -->
     <div class="unread-badge" if="{{ unreadCount > 0 }}" onclick="onTapRemind">
       <text class="unread-txt">{{ unreadCount }}</text>
     </div>
 
-    <!-- Layer 9: 屏内轻毛玻璃交互弹层（全屏遮罩 + 居中大按钮，不依赖硬件返回键） -->
+    <!-- Layer 9: 屏内轻毛玻璃交互弹层（自带大按钮关闭，不依赖硬件返回键） -->
     <div class="overlay-mask" if="{{ overlayOpen }}" onclick="closeOverlay">
       <div class="overlay-card" onclick="noop">
         <image class="ov-img" src="{{ ovImg }}" />
@@ -343,31 +341,30 @@ export default {
 <style>
 .screen {
   width: 432px;
-  height: 514px;
+  height: 466px;
   background-color: #ddd2fa;
 }
 
 .bg-layer {
   width: 432px;
-  height: 514px;
+  height: 466px;
 }
 
-/* 右侧竖排副标（人物后方景深层） */
 .vname-box {
   position: absolute;
   left: 374px;
-  top: 86px;
+  top: 78px;
   width: 40px;
-  height: 170px;
+  height: 155px;
   flex-direction: column;
   align-items: center;
 }
 
 .vname-char {
   color: #ffffff;
-  font-size: 30px;
+  font-size: 28px;
   font-weight: bold;
-  line-height: 36px;
+  line-height: 34px;
   opacity: 0.92;
 }
 
@@ -375,41 +372,41 @@ export default {
   color: #ffffff;
   font-size: 11px;
   font-weight: bold;
-  margin-top: 6px;
+  margin-top: 4px;
   opacity: 0.86;
 }
 
-/* 前景破框人物（严格贴合主画框底边 y=319，头顶冲出 y=80） */
+/* 前景破框人物：底齐 y=285，头顶自然冲出 y=72 */
 .hero-char {
   position: absolute;
-  left: 112px;
-  top: 53px;
-  width: 266px;
-  height: 266px;
+  left: 122px;
+  top: 47px;
+  width: 238px;
+  height: 238px;
 }
 
 /* 左下前景毛玻璃时间块与大字时间 */
 .time-frost {
   position: absolute;
   left: 10px;
-  top: 239px;
-  width: 206px;
-  height: 80px;
+  top: 213px;
+  width: 196px;
+  height: 72px;
 }
 
 .time-wrap {
   position: absolute;
-  left: 10px;
-  top: 239px;
-  width: 204px;
-  height: 80px;
+  left: 8px;
+  top: 213px;
+  width: 192px;
+  height: 72px;
   align-items: center;
   justify-content: center;
 }
 
 .clock-txt {
   color: #3d2c66;
-  font-size: 56px;
+  font-size: 48px;
   font-weight: bold;
   text-align: center;
 }
@@ -417,18 +414,18 @@ export default {
 /* 左上电量与问候胶囊 */
 .top-greet {
   position: absolute;
-  left: 48px;
-  top: 10px;
-  width: 164px;
-  height: 64px;
-  padding: 8px 12px 7px 14px;
+  left: 46px;
+  top: 8px;
+  width: 166px;
+  height: 58px;
+  padding: 6px 12px 6px 14px;
   flex-direction: column;
   justify-content: space-between;
 }
 
 .bat-txt {
   color: #463373;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: bold;
   lines: 1;
 }
@@ -444,28 +441,28 @@ export default {
 /* 右上圆形破框徽章 */
 .badge-ring {
   position: absolute;
-  left: 295px;
+  left: 298px;
   top: 0px;
-  width: 108px;
-  height: 88px;
+  width: 102px;
+  height: 78px;
 }
 
 .badge-avatar {
   position: absolute;
-  left: 317px;
-  top: 9px;
-  width: 64px;
-  height: 64px;
-  border-radius: 32px;
+  left: 320px;
+  top: 7px;
+  width: 58px;
+  height: 58px;
+  border-radius: 29px;
 }
 
-/* 左下心情与日期双段卡 */
+/* 左下心情与日期双段卡 (y=296..448) */
 .mood-top-area {
   position: absolute;
   left: 42px;
-  top: 344px;
-  width: 102px;
-  height: 78px;
+  top: 302px;
+  width: 100px;
+  height: 76px;
   flex-direction: column;
   justify-content: center;
 }
@@ -479,7 +476,7 @@ export default {
 
 .mood-val {
   color: #342459;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: bold;
   lines: 1;
   margin-top: 2px;
@@ -495,18 +492,18 @@ export default {
 
 .mood-mini {
   position: absolute;
-  left: 136px;
-  top: 354px;
-  width: 68px;
-  height: 68px;
+  left: 138px;
+  top: 313px;
+  width: 64px;
+  height: 64px;
 }
 
 .date-bot-area {
   position: absolute;
   left: 44px;
-  top: 430px;
+  top: 386px;
   width: 154px;
-  height: 54px;
+  height: 56px;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -534,12 +531,12 @@ export default {
 
 .sec-txt {
   color: #5d459e;
-  font-size: 22px;
+  font-size: 21px;
   font-weight: bold;
   lines: 1;
 }
 
-/* 右中 2x2 身体数据（紧靠烘焙图标右侧） */
+/* 右中 2x2 身体数据 (y=296..360) */
 .m-num {
   position: absolute;
   color: #2b1f47;
@@ -548,34 +545,15 @@ export default {
   lines: 1;
 }
 
-.m-hr {
-  left: 264px;
-  top: 344px;
-  width: 54px;
-}
+.m-hr { left: 264px; top: 303px; width: 54px; }
+.m-step { left: 346px; top: 303px; width: 54px; }
+.m-sit { left: 264px; top: 333px; width: 54px; }
+.m-water { left: 346px; top: 333px; width: 54px; }
 
-.m-step {
-  left: 346px;
-  top: 344px;
-  width: 54px;
-}
-
-.m-sit {
-  left: 264px;
-  top: 374px;
-  width: 54px;
-}
-
-.m-water {
-  left: 346px;
-  top: 374px;
-  width: 54px;
-}
-
-/* 右下双拟物快捷热区 */
+/* 右下双快捷按钮热区 (y=377..439) */
 .tile-hit {
   position: absolute;
-  top: 419px;
+  top: 377px;
   width: 70px;
   height: 62px;
   flex-direction: column;
@@ -584,13 +562,8 @@ export default {
   padding-bottom: 5px;
 }
 
-.tile-eat-hit {
-  left: 236px;
-}
-
-.tile-rem-hit {
-  left: 319px;
-}
+.tile-eat-hit { left: 236px; }
+.tile-rem-hit { left: 319px; }
 
 .tile-txt {
   color: #ffffff;
@@ -599,11 +572,10 @@ export default {
   lines: 1;
 }
 
-/* 未读角标 */
 .unread-badge {
   position: absolute;
   left: 375px;
-  top: 412px;
+  top: 370px;
   width: 22px;
   height: 22px;
   border-radius: 11px;
@@ -621,57 +593,54 @@ export default {
   text-align: center;
 }
 
-/* 屏内轻毛玻璃交互弹层 */
+/* 屏内轻毛玻璃弹层 */
 .overlay-mask {
   position: absolute;
   left: 0px;
   top: 0px;
   width: 432px;
-  height: 514px;
+  height: 466px;
   background-color: rgba(28, 20, 48, 0.56);
   align-items: center;
   justify-content: center;
-  padding: 28px;
+  padding: 24px;
 }
 
 .overlay-card {
-  width: 348px;
+  width: 344px;
   background-color: #faf7ff;
-  border-radius: 34px;
+  border-radius: 32px;
   border-width: 2px;
   border-color: #ffffff;
-  padding: 22px 22px 20px 22px;
+  padding: 20px 20px 18px 20px;
   flex-direction: column;
   align-items: center;
 }
 
-.ov-img {
-  width: 112px;
-  height: 112px;
-}
+.ov-img { width: 104px; height: 104px; }
 
 .ov-title {
   color: #342459;
   font-size: 22px;
   font-weight: bold;
-  margin-top: 8px;
+  margin-top: 6px;
   text-align: center;
 }
 
 .ov-desc {
   color: #5e5082;
-  font-size: 16px;
-  line-height: 23px;
+  font-size: 15px;
+  line-height: 22px;
   margin-top: 8px;
   text-align: center;
 }
 
 .ov-btn {
-  width: 180px;
-  height: 48px;
-  border-radius: 24px;
+  width: 176px;
+  height: 46px;
+  border-radius: 23px;
   background-color: #634bb5;
-  margin-top: 16px;
+  margin-top: 14px;
   align-items: center;
   justify-content: center;
 }
