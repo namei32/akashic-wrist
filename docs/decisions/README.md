@@ -4,7 +4,7 @@
 
 | 编号 | 状态 | 日期 | 摘要 | 关联条款 |
 |---|---|---|---|---|
-| [0001](0001-dual-layer-watchface-and-quickapp.md) | proposed | 2026-12-08 | 采用“二次元门面表盘 + 联网 Vela 快应用”双层形态并保留手表原生系统功能（待 `SG-3` 验入口顺滑度转正） | OBJ-001、OBJ-003 |
-| [0002](0002-unified-character-and-glass-ui.md) | accepted | 2026-12-08 | 统一采用本地 Gemini 二创角色与 `432×514` 优香风玻璃破框视觉规范，不展示手机联动状态 | VIS-001～VIS-004 |
+| [0001](0001-dual-layer-watchface-and-quickapp.md) | accepted | 2026-12-08 | 采用“二次元 Lua 门面表盘 + 联网 Vela 快应用”双层形态并保留手表原生系统功能（`SG-3B` 实证 `FS: OK`，Vela 5.0 镜像实锤无 Lua 拉起第三方快应用接口） | OBJ-001、OBJ-003 |
+| [0002](0002-unified-character-and-glass-ui.md) | accepted | 2026-12-08 | 统一采用本地 Gemini 二创角色与 `432×514` 满屏深星夜瓷白硬边视觉规范，不展示手机联动状态 | VIS-001～VIS-004 |
 | [0003](0003-light-care-and-shortcut-boundaries.md) | accepted | 2026-12-08 | 手腕端聚焦身体关心、轻提醒与“饿了/提醒”双快捷键，复杂派活与审批留给手机端 Akashic | OBJ-002、OBJ-004、INT-001～INT-003、LNK-003 |
-| [0004](0004-network-topology-and-plugin-contracts.md) | proposed | 2026-12-08 | 采用 `mi_health` + `wrist` 独立窄端点（Tailnet IPv4 + 双速投影）与 Akashic 公开契约双向联动（`SG-1` 已实测；待 `SG-2` 转正） | HLT-001～HLT-002、LNK-001～LNK-002、SEC-001～SEC-003、TST-001～TST-003 |
+| [0004](0004-network-topology-and-plugin-contracts.md) | accepted | 2026-12-08 | 采用 `mi_health` + `wrist` 独立窄端点（Tailnet IPv4 + 双速投影 + `programmatic.v1` 即时触发）与公开契约双向联动（`SG-1`/`SG-2` 实测定稿 `stale_after=45m`） | HLT-001～HLT-002、LNK-001～LNK-002、SEC-001～SEC-003、TST-001～TST-003 |

@@ -13,11 +13,11 @@
 | 构建与模拟器工具链隔离 | 编译必须锁定 `aiot-toolkit@1.1.4`（输出 `component: false`）且 `manifest.json` 设 `debug: false`；`aiot-toolkit@2.0.5` 默认 `component: true` 在 Vela 5.0 模拟器与真机均会卡死 `wait render_.sem`。`@aiot-toolkit/emulator@2.0.5` 与 `@miwt/adb` 物理隔离在 `watch-app/.emu-tools/`，经 `ship_rpk.sh` 实现无人值守编包、推包、模拟点击与 gRPC 抓屏 | 2026-12-07～08，`SG-1` / `SG-3`（提交 `0e37498`） |
 | 清晰度与图标基线对齐 | 24-bit 真彩预烘焙（严禁 5-bit 减色）+ 深星夜高对比底 + 瓷白硬边卡 + 2.2px 角色贴纸白边真机清晰度过关；真机 MiSans 与模拟器存在 2–3px 垂直基线差，将 2×2 健康图标改为独立 `18×18` RGBA PNG + Flex `align-items: center` 可彻底根治错位 | 2026-12-08，`SG-3` 真机实拍与 `v0.2.1` / `v0.2.2`（提交 `13423d2`） |
 | 真机网络通路 | 手表经手机蓝牙 TUN 联网时，访问 `*.ts.net` 会走手机公网 DNS 得 `NXDOMAIN`（`@system.fetch` 报 `code=300`）；改走 Tailnet IPv4 `http://100.98.48.39:2237` + Windows `tailscale serve --tcp=2237`（`tailnet only`）经 WireGuard `tun1` 加密可达 | 2026-12-07 23:24，`SG-1` 真机 `0.1.2.rpk` 命中 `GET /healthz` 200 与 `POST /sprite/ping` 200 |
-| 米坛「小程序表盘」能力边界 | 常驻桌面的「小程序表盘」实为 NuttX + LVGL + Lua 表盘（`app/lua/main.lua`），**无 HTTP / Socket / `@system.fetch` / BLE 联网 API**，仅可读系统 `dataman` 与本地文件；Watchdrip（`main.lua:L494`）与《Shell++》实证 Lua 可用 `io.open("//data/quickapp/files/<pkg>/...", "r")` 读取快应用本地 JSON | 2026-12-08，米坛 14 款表盘与 4 个开源 Lua 仓源码实证 |
+| 米坛「小程序表盘」能力边界 | 常驻桌面的「小程序表盘」实为 NuttX + LVGL + Lua 表盘（`app/lua/main.lua`），**无 HTTP / Socket / `@system.fetch` / BLE 联网 API**，仅可读系统 `dataman` 与本地文件；Watchdrip（`main.lua` 文件读取实现）与《Shell++》实证 Lua 可用 `io.open("//data/quickapp/files/<pkg>/...", "r")` 读取快应用本地 JSON | 2026-12-08，米坛 14 款表盘与 4 个开源 Lua 仓源码实证 |
 | 侧载蓝牙互斥与防掉 Bond 红线 | AstroBox 与「小米运动健康」互斥抢占手表蓝牙；**十几分钟内连续多次 `pm disable-user` / `enable com.mi.health` 并在 AstroBox 间反复抢占经典蓝牙通道会导致 Link Key 失效（`bondState=10`）、触发系统蓝牙配对弹窗且重连报 `Gatt Connection Lmp Timeout`**。必须先在本地模拟器出图定稿，再一次性真机侧载；且 AstroBox 须在首页点「重新连接 REDMI Watch 6」（勿在切换设备抽屉点已配对卡片），装完立即 `am force-stop moe.astralsight.astrobox` 并 `pm enable com.mi.health` 核实恢复 | 2026-12-08，`SG-3` 多轮真机侧载排障实证 |
 | 模拟器 `battery.getStatus` 边界 | `Vela_Miwear5` 模拟器调用 `battery.getStatus` 可能返回 `-1`，端侧渲染须加 `level >= 0` 防护 | 2026-12-08，`v0.2.1`（提交 `1314a8f`） |
 | 端云双向真机联调与即时触发 | 真机 `v0.3.0` 经手机 Tailscale → `100.98.48.39:2237` → WSL `akashic-wrist-bridge.service` → 容器 UDS `wrist.sock` → `wrist@local` 双向打通：`GET /sprite` 同步门面与未读提醒，`POST /action`（`hungry_order` / `ack_reminders`）全部秒到；`wrist@local v0.2.0` 经 `programmatic.v1` 实现 0 秒直连后台拉起外卖比价 | 2026-12-08，`v0.3.0` + `wrist@local v0.2.0` 真机实测（`eat_1796716845447_6844` / `ack_1796716869687_5240`） |
-| Lua 表盘跨层读取与 `activity` 模块（`SG-3B`） | 使用 EasyFace 4.23（`DeviceType=565`、`432×514`）编译的 `akashic-probe-rw6.bin` 在 REDMI Watch 6 固件 `3.100.043` 真机实证：**`FS: OK`**（Lua 表盘可直接 `io.open` 读取 `com.akashic.wrist` 落盘的 `sprite_state.json`），且原生暴露 **`require("activity")`** 模块 | 2026-12-08，`SG-3B` 真机实测（`akashic-probe-rw6.bin`） |
+| Lua 表盘跨层读取与固件扩展库边界（`SG-3B`） | 使用 EasyFace 4.23（`DeviceType=565`、`432×514`）编译的探针与正式「啾啾星夜门面」表盘在 REDMI Watch 6 固件 `3.100.043` 真机实证：**`FS: OK`**（可直接 `io.open` 读取 `com.akashic.wrist` 落盘的 `sprite_state.json`）。同时对照 Vela 5.0 官方 `nuttx` 镜像（`nuttx_linit.c` `g_loadedlibs`）实锤全部 9 个 Lua 扩展库：`lvgl`、`dataman`、`activity`（仅含 `APPID` 与 `isShown`）、`animengine`、`topic`、`miwear`、`screen`、`navigator`（仅含 `finish`）、`vibrator`（含 `start`/`cancel`）；**固件无 Lua 拉起第三方快应用接口** | 2026-12-08，`SG-3B` 真机实测 + Vela 5.0 镜像核验 |
 | 小米健康云延迟与分桶实测（`SG-2`） | 国行 `hlth.io.mi.com`（`sid=miothealth`，官方 `longPolling` 扫码免密授权 `0600` 落盘）48 小时实测：**`heart_rate` 144 条**（间隔中位 600s / 10 分钟、最大 2400s，最新上云延迟 **8.9 分钟**）；**`steps` 179 条**（粒度 **60s / 1 分钟**，最新上云延迟 **11.9 分钟**，存在手表 `22***39` 与手机 `hl***31` 双 `sid` 源，必须采用 `daily_report` 聚合步数官方去重防翻倍，1 分钟细粒度桶用于久坐计算）；**`sleep_daily_report` & `sleep_segments`** 晨起完整产出（总时长 323 分钟、深睡 91 / 浅睡 232 / 清醒 3、评分 60、均心率 60）。据此定稿 **`stale_after = 45 分钟`**、**`sit_alert_minutes = 60 分钟`** | 2026-12-08 17:08 CST，`SG-2` 实测（`spikes/mi_health_probe.py` + `mi_health@local`） |
 
 ### B. 外部参考线索（来自 `kllss/redmi-watch-6-vela-input`，待本机复核）
@@ -27,7 +27,7 @@
 
 ### C. 未知边界（进入 Spike Gates，未实测前禁止凭假设写死）
 
-1. **`activity` 模块导出函数签名待真机核验**：已确认 REDMI Watch 6 固件 `3.100.043` 原生暴露 `require("activity")` 且跨层读文件 **`FS: OK`**，正式 Layer 1 表盘「啾啾星夜门面」（`akashic-chiu-rw6.bin`）已侧载上真机，待真机切至该表盘确认显示效果、点击直拉快应用反馈与息屏白线稿 AOD。
+- 当前 MVP 阶段已规划的 4 个硬件/云端未知边界（`SG-1`、`SG-2`、`SG-3`、`SG-3B`）均已完成真机或固件镜像实证，暂无未关闭的阻塞型未知边界；后续新增传感器或跨端能力时，须先在此节登记未知边界并补齐实测证据。
 
 ## 2. Spike Gates 验证计划与状态
 

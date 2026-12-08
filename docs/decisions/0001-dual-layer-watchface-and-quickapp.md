@@ -13,7 +13,7 @@
 2026-12-08 对米坛 REDMI Watch 5/6 小程序表盘区（14 款资源，含《莫妮卡》《腕上茉子》《Shell++》等）及 GitHub 开源表盘（`paraflu/hermes-skill-xiaomi-lua-watchface`、`sf-yuzifu/Monika`、`miguelavh/LUA_Watchdrip_Watchface_graph_Xiaomi_band9`、`m0tral/MiWatchLuaWatchfaces`）的源码实证表明，Xiaomi Vela 平台上原生表盘与第三方快应用存在明确边界：
 - 常驻桌面的「小程序表盘」本质上是跑在 NuttX + LVGL + Lua 引擎里的 **Lua 表盘**（入口 `app/lua/main.lua`），常驻主屏、抬腕秒显、支持低功耗息屏（AOD）与系统内置 `dataman`（时间/心率/步数/电量/天气/闹钟）以及触摸/震动/动画，但**无 HTTP / Socket / `@system.fetch` / BLE 通信 API，不能直接联网**。
 - 第三方 Vela 快应用（`.rpk`）具备 `@system.fetch` 联网能力（已在 `SG-1` 真机实测通过）与自定义交互，但息屏后会被系统挂起，不能取代系统表盘常驻主屏。
-- **跨层互通线索**：Watchdrip（`main.lua:L494`）与米坛《Shell++》（表盘 + 配套快应用）源码实证 Lua 表盘可通过 `io.open("//data/quickapp/files/<快应用包名>/...", "r")` 读取快应用写入的本地 JSON 文件；**2026-12-08 已在 REDMI Watch 6 固件 `3.100.043` 真机经 `akashic-probe-rw6.bin` 实测通过（`FS: OK`，成功直读 `com.akashic.wrist` 落盘的 `sprite_state.json`，且探测到原生 `require("activity")` 模块）**。
+- **跨层互通与固件实锤**：Watchdrip（`main.lua` 文件读取实现）与米坛《Shell++》（表盘 + 配套快应用）源码实证 Lua 表盘可通过 `io.open("//data/quickapp/files/<快应用包名>/...", "r")` 读取快应用写入的本地 JSON 文件；**2026-12-08 已在 REDMI Watch 6 固件 `3.100.043` 真机经 `akashic-probe-rw6.bin` 实测通过（`FS: OK`，成功直读 `com.akashic.wrist` 落盘的 `sprite_state.json`）**。同时经 Vela 5.0 官方 `nuttx` 镜像符号与真机核验，固件暴露的 9 个 Lua 扩展库中 `activity` 仅含 `APPID` 与 `isShown`（用于判断表盘编辑态）、`navigator` 仅含 `finish`，**不存在 Lua 代码直接拉起第三方快应用的接口**，但暴露了 `vibrator` 震动库；层间切换由用户经手表表冠入口进入快应用。
 
 ## 决定
 
@@ -37,7 +37,7 @@
 ```
 
 1. **视觉无缝衔接**：两层复用同一套 `432×514` 星夜瓷白高对比优香风视觉规范与 Gemini 二创角色素材（见 [0002](0002-unified-character-and-glass-ui.md)），降低切换割裂感；息屏（AOD）配套纯黑底淡紫白线稿。
-2. **分阶段交付**：Layer 2（`com.akashic.wrist` 快应用 `v0.3.0` + 服务端 `wrist@local v0.2.0`）端云双向联调与 `SG-3B` Lua 表盘跨层读文件真机探针均已通过；下一阶段交付正式 Layer 1 优香风星夜瓷白 Lua 门面表盘（接入 `activity` 一键直拉快应用与纯黑淡紫白线稿 AOD）。
+2. **分阶段交付**：Layer 2（`com.akashic.wrist` 快应用 `v0.3.0` + 服务端 `wrist@local v0.2.1`）端云双向联调，以及正式 Layer 1「啾啾星夜门面」Lua 表盘（跨层直读 `sprite_state.json` + 实时 `dataman` + 淡紫白线稿 AOD）均已在真机验收通过。
 3. **原生功能零劫持**：不替换系统级通知中心、控制中心、运动记录与侧键行为，保证手表日常佩戴体验完整。
 
 ## 理由

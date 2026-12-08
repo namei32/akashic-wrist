@@ -10,7 +10,7 @@
 
 ```text
 小米健康云 (hlth.io.mi.com)
-   │ 周期增量同步 (待 SG-2 定周期)
+   │ 10 分钟增量同步 (SG-2 已实测)
    ▼
 [mi_health 插件] ──► 注册 USER_INFORMATION ("userinformation.providers.v1")
    │                 (带 observed_at / age_seconds / status)

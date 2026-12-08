@@ -7,11 +7,11 @@
 ## 1. 固定入口
 
 1. 任何任务先读 [设计原则](projectneed.md#设计原则每个任务必读)，明确项目允许改动与禁止越界的红线。
-2. 改动代码或真机验证任务读 [WORKFLOW.md](WORKFLOW.md)；若仓库中存在 [NOW.md](NOW.md)（仅在跨 AI 交接时创建），接手时先读并仅带入相关的未完成项。
+2. 改动代码或真机验证任务读 [WORKFLOW.md](WORKFLOW.md)；非简单任务读 [NOW.md](NOW.md)，仅带入相关的未完成事项。
 3. 在 [决策索引](decisions/README.md) 按涉及的行为、数据对象和 owner 查找有效决策，跟随 `supersedes` / `superseded by` 勘误链。
 4. 涉及真实硬件能力、Vela 工具链或 Akashic 插件契约时，核对实际代码与 [实测基线](design/05-hardware-toolchain-and-verification.md)，不以推测代替真机证据。
 
-`projectneed.md` 定义长期语义，`accepted` 决策记录不可变推理与取舍（`proposed` 决策注明待验证门禁），`design/` 记录现行施工图，`NOW.md` 仅在交接给其他 AI 时按需存在。发现文档与真机或代码冲突时，先指出冲突与影响，不自行改写规格。
+`projectneed.md` 定义长期语义，`accepted` 决策记录不可变推理与取舍（`proposed` 决策注明待验证门禁），`design/` 记录现行施工图，`NOW.md` 仅保存尚未完成且可继续接手的项目事项。发现文档与真机或代码冲突时，先指出冲突与影响，不自行改写规格。
 
 ## 2. 文档各自回答什么
 
@@ -19,10 +19,11 @@
 |---|---|
 | [projectneed.md](projectneed.md) | 设计原则、稳定条款 ID、受保护状态与禁止事项 |
 | [WORKFLOW.md](WORKFLOW.md) | 接手任务、工具链约束、真机验证与交付顺序 |
-| `NOW.md`（按需） | 仅跨 AI 交接时临时创建：当前未完工作与接手限制，平时不维护 |
-| [writing-rules.md](writing-rules.md) | 文档分区、条款写法与维护纪律 |
+| [NOW.md](NOW.md) | 当前尚未完成的工作与接手限制（对齐 Akashic 主仓，完成即删） |
+| [writing-rules.md](writing-rules.md) | 文档分区、条款写法与修改联动纪律 |
 | [decisions/README.md](decisions/README.md) | 为什么这样做、为什么不选另一方案、重议前提 |
 | [design/](design/) | 像素规范、状态机、通信契约、插件集成、主动联动与验证计划 |
+| [templates/](templates/) | 跨 AI 上下文交接骨架（按需使用，不是每次必填表） |
 
 ## 3. 按行为选择阅读路径
 
