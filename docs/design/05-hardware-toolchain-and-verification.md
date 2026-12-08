@@ -18,6 +18,7 @@
 | 模拟器 `battery.getStatus` 边界 | `Vela_Miwear5` 模拟器调用 `battery.getStatus` 可能返回 `-1`，端侧渲染须加 `level >= 0` 防护 | 2026-12-08，`v0.2.1`（提交 `1314a8f`） |
 | 端云双向真机联调与即时触发 | 真机 `v0.3.0` 经手机 Tailscale → `100.98.48.39:2237` → WSL `akashic-wrist-bridge.service` → 容器 UDS `wrist.sock` → `wrist@local` 双向打通：`GET /sprite` 同步门面与未读提醒，`POST /action`（`hungry_order` / `ack_reminders`）全部秒到；`wrist@local v0.2.0` 经 `programmatic.v1` 实现 0 秒直连后台拉起外卖比价 | 2026-12-08，`v0.3.0` + `wrist@local v0.2.0` 真机实测（`eat_1796716845447_6844` / `ack_1796716869687_5240`） |
 | Lua 表盘跨层读取与 `activity` 模块（`SG-3B`） | 使用 EasyFace 4.23（`DeviceType=565`、`432×514`）编译的 `akashic-probe-rw6.bin` 在 REDMI Watch 6 固件 `3.100.043` 真机实证：**`FS: OK`**（Lua 表盘可直接 `io.open` 读取 `com.akashic.wrist` 落盘的 `sprite_state.json`），且原生暴露 **`require("activity")`** 模块 | 2026-12-08，`SG-3B` 真机实测（`akashic-probe-rw6.bin`） |
+| 小米健康云延迟与分桶实测（`SG-2`） | 国行 `hlth.io.mi.com`（`sid=miothealth`，官方 `longPolling` 扫码免密授权 `0600` 落盘）48 小时实测：**`heart_rate` 144 条**（间隔中位 600s / 10 分钟、最大 2400s，最新上云延迟 **8.9 分钟**）；**`steps` 179 条**（粒度 **60s / 1 分钟**，最新上云延迟 **11.9 分钟**，存在手表 `22***39` 与手机 `hl***31` 双 `sid` 源，必须采用 `daily_report` 聚合步数官方去重防翻倍，1 分钟细粒度桶用于久坐计算）；**`sleep_daily_report` & `sleep_segments`** 晨起完整产出（总时长 323 分钟、深睡 91 / 浅睡 232 / 清醒 3、评分 60、均心率 60）。据此定稿 **`stale_after = 45 分钟`**、**`sit_alert_minutes = 60 分钟`** | 2026-12-08 17:08 CST，`SG-2` 实测（`spikes/mi_health_probe.py` + `mi_health@local`） |
 
 ### B. 外部参考线索（来自 `kllss/redmi-watch-6-vela-input`，待本机复核）
 
@@ -26,8 +27,7 @@
 
 ### C. 未知边界（进入 Spike Gates，未实测前禁止凭假设写死）
 
-1. **`activity` 模块导出函数签名待确认**：已确认 REDMI Watch 6 固件 `3.100.043` 原生暴露 `require("activity")` 且跨层读文件 **`FS: OK`**，待在正式 Layer 1 Lua 门面表盘中枚举并验证 `activity` 直接拉起 `com.akashic.wrist` 的精确调用签名。
-2. **`SG-2` 待测**：国行「小米运动健康」后台将 REDMI Watch 6 步数、心率、睡眠同步到 `hlth.io.mi.com` 的真实延迟、时间桶粒度及久坐判定精度。
+1. **`activity` 模块导出函数签名待真机核验**：已确认 REDMI Watch 6 固件 `3.100.043` 原生暴露 `require("activity")` 且跨层读文件 **`FS: OK`**，正式 Layer 1 表盘「啾啾星夜门面」（`akashic-chiu-rw6.bin`）已侧载上真机，待真机切至该表盘确认显示效果、点击直拉快应用反馈与息屏白线稿 AOD。
 
 ## 2. Spike Gates 验证计划与状态
 
@@ -38,14 +38,10 @@
 - 已交付自动化编包截屏流水线 `watch-app/scripts/ship_rpk.sh`，真机实拍确认清晰度过关并完成 2×2 独立图标 Flex 对齐修复。
 
 ### `SG-3B`：Lua 表盘跨层文件互通与入口实测 — **已通过（2026-12-08）**
-- **执行步骤**：构建最小 Lua 表盘探针装入真机（固件 `3.100.043`），验证读取快应用 JSON 文件权限与点击拉起快应用能力；完成后回填本表并将 [0001](../decisions/0001-dual-layer-watchface-and-quickapp.md) 转为 `accepted`。
+- 最小探针 `akashic-probe-rw6.bin` 真机实证 `FS: OK` 与 `require("activity")`，[0001](../decisions/0001-dual-layer-watchface-and-quickapp.md) 已转正为 `accepted`。
 
-### `SG-2`：小米健康云体征实测 — **待启动**
-- **执行工具**：`spikes/mi_health_probe.py` + 本地 `0600` 只读账号凭据。
-- **采集样本**：
-  1. 正常佩戴静止 40+ 分钟后起身走动 3 分钟，每隔 5 分钟轮询一次云端心率与步数接口，记录手表数据真正出现在云端的最大/中位延迟与时间桶粒度；
-  2. 读取最近一晚完整睡眠分期记录，确认次日晨起报告可见时机。
-- **产出决策输入**：确定 `HLT-001` 的 `stale_after` 分钟数与 `HLT-002` 的久坐连续静坐窗口；完成后回填本表并将 [0004](../decisions/0004-network-topology-and-plugin-contracts.md) 转为 `accepted`。
+### `SG-2`：小米健康云体征实测 — **已通过（2026-12-08）**
+- 通过官方扫码通道（`spikes/mi_health_qr_auth.py`）免密落盘 `0600` 只读凭据，运行 `spikes/mi_health_probe.py --hours 48` 完成真云端采样，确认 8.9–11.9 分钟上云延迟、1 分钟步数桶、双 `sid` 须走 `daily_report` 聚合去重与完整睡眠日报告；`mi_health@local` 已热激活并接通 `USER_INFORMATION` 与 `wrist@local /sprite`，[0004](../decisions/0004-network-topology-and-plugin-contracts.md) 已转正为 `accepted`。
 
 ## 3. MVP 端到端验收清单（TST-001）
 

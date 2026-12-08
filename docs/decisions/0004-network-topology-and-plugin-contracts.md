@@ -1,6 +1,6 @@
 # 0004 · 采用 Tailnet IPv4 独立窄端点、双速投影与公开插件契约
 
-- 状态：proposed（`SG-1` 网络与端侧工具链基线已于 2026-12-07 真机实测通过；待 `SG-2` 小米健康云延迟实测回填后转为 `accepted`）
+- 状态：accepted（`SG-1` 网络与端侧工具链基线于 2026-12-07 真机实测通过；`SG-2` 国行小米健康云实测于 2026-12-08 完成并回填 `stale_after = 45 分钟` 与 `sit_alert_minutes = 60 分钟` 后正式转正）
 - 日期：2026-12-08
 - 关联条款：HLT-001、HLT-002、LNK-001、LNK-002、SEC-001、SEC-002、SEC-003、TST-001～TST-003
 - supersedes：无
@@ -19,9 +19,9 @@ REDMI Watch 6 需要与运行在 Windows WSL 内的 Akashic 实例实现双向�
    - `wrist` 插件在共享运行时目录监听独立 Unix Domain Socket（`wrist.sock`，权限 `0600`）或本地受限回环端口，经宿主极简 TCP→UDS 转发（`127.0.0.1:12237 -> wrist.sock`）接入 Windows `tailscale.exe serve --bg --tcp=2237 tcp://127.0.0.1:12237`（`tailnet only`）。
    - 手表端固定请求 Tailnet IPv4 入口（如 `http://100.98.48.39:2237`），所有业务接口强制校验 `Authorization: Bearer <wrist_token>`（独立 `0600` 令牌，仅公开无敏感信息的 `GET /healthz`）。
 2. **三层正交插件职责与单一 Owner（`HLT-001`、`HLT-002`、`LNK-002`）**：
-   - **`mi_health` 插件**：独占 `mi_health.sqlite3` 与 `0600` 只读凭据；周期增量拉取睡眠、步数、心率，向 `USER_INFORMATION`（`userinformation.providers.v1`）注册带时效标注的只读体征视图，并按边沿向 `WATCH_EVENTS`（`watch.events.v1`）发射事件（睡眠使用 `source="mi_health.sleep"`、姿态/久坐使用 `source="mi_health.posture"`，互不覆盖；鉴权失效用 `state=False` 按日去重 `key`）。
+   - **`mi_health` 插件**：独占 `mi_health.sqlite3` 与 `0600` 只读凭据（支持官方 `longPolling/loginUrl` 扫码授权免密落盘与 `passToken` 自动续期）；周期增量拉取心率（10 分钟桶）、步数（1 分钟细粒度桶用于久坐计算 + `daily_report` 聚合步数用于手表/手机双 `sid` 官方去重）与睡眠日报告；按实测延迟确定 `stale_after = 45 分钟`、`sit_alert_minutes = 60 分钟`，向 `USER_INFORMATION`（`userinformation.providers.v1`）注册带时效标注的只读体征视图，并按边沿向 `WATCH_EVENTS`（`watch.events.v1`）发射事件（睡眠使用 `source="mi_health.sleep"`、姿态/久坐使用 `source="mi_health.posture"`，互不覆盖；鉴权失效用 `state=False` 按日去重 `key`）。
    - **Akashic 陪伴心智（`watch` 值班 + 主 Agent）**：结合体征事件、手机上下文与待办提醒，在恰当时机调用 `wrist` 工具异步更新手腕状态快照与轻提醒列表，并在需要时经 `message_push` 向主会话/手机发通知。
-   - **`wrist` 插件**：独占 `sprite_state.json`（含最近轻提醒与动作幂等表）与 `wrist_token`；经 `USER_INFORMATION_READ`（`userinformation.read.v1`）只读合入体征摘要，提供 `GET /sprite`（`< 2 KiB`、禁止调模型）与 `POST /action`（按 `action_id` 幂等，首次接纳时向 `WATCH_EVENTS.emit("wrist.action", key=action_id, ...)` 投递事件，禁止向主会话伪造用户消息）。
+   - **`wrist` 插件**：独占 `sprite_state.json`（含最近轻提醒与动作幂等表）与 `wrist_token`；经 `USER_INFORMATION_READ`（`userinformation.read.v1`）只读合入体征摘要，提供 `GET /sprite`（`< 2 KiB`、禁止调模型）与 `POST /action`（按 `action_id` 幂等，首次接纳 `hungry_order` 时经 `programmatic.v1` 秒级直连派发独立后台会话执行外卖比价，并向 `WATCH_EVENTS.emit("wrist.action", key=action_id, ...)` 写只记 `log` 审计事件，禁止向主会话伪造用户消息）。
 3. **双速投影与自动回退（`LNK-001`）**：
    - `GET /sprite` 响应时间受本地快照与内存聚合约束，不阻塞等待模型。
    - Agent 写入的情境语与心情带有 `expires_at`；到期或未设置时，`wrist` 按实时体征状态自动回退为基础陪伴态（数据过期 → 温和提示；入睡 → 晚安守护；久坐 → 伸懒腰关心；正常 → 日常陪伴）。
@@ -48,4 +48,4 @@ REDMI Watch 6 需要与运行在 Windows WSL 内的 Akashic 实例实现双向�
 ## 影响与验收
 
 - 影响范围：[03 端云协议](../design/03-watch-server-protocol.md)、[04 Akashic 插件联动](../design/04-akashic-plugin-integration.md)、[05 硬件与验证](../design/05-hardware-toolchain-and-verification.md)。
-- 验收标准：`SG-1` 已通过；待 `SG-2` 拿到真实上云延迟与分桶粒度并确定 `stale_after` 阈值后，本决策转 `accepted`。
+- 验收标准：`SG-1`（2026-12-07）与 `SG-2`（2026-12-08，心率上云延迟 8.9 分钟 / 10 分钟桶、步数上云延迟 11.9 分钟 / 1 分钟桶、睡眠日报告晨起完整产出）均已真端实测通过，`stale_after = 45 分钟` 与 `sit_alert_minutes = 60 分钟` 已定稿，本决策正式转为 `accepted`。
