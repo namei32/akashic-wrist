@@ -109,7 +109,38 @@
    - 点击中间小人互动时接入固件已核实的 `require("vibrator")` 轻震动反馈（安全 `pcall` 包裹，确保异常不崩表盘）。
 2. **Layer 2 快应用 `com.akashic.wrist`**：保持 `v0.3.0` 不动（`GET /sprite`、`POST /action`、本地落盘 `sprite_state.json` 均已真机验证稳定）。
 
-## 5. 持久化状态与规则生命周期表
+## 5. 失败、取消、并发、迁移与回滚
+
+1. **失败隔离（禁止级联重复打扰）**：
+   - 定时任务与高优 Watch 通知必须把「主会话 `message_push`」与「手表 `wrist_sprite_set` / `wrist_reminder_push`」解耦执行；手表插件不可用或返回错误时，仅记日志并正常结束本次任务，**不得**因写手表失败而重试整个任务导致主会话重复发消息。
+   - `mi_health@local` 拉取小米健康云超时或遇网络抖动时，保留 SQLite 既有历史记录，靠 `observed_at` + `stale_after` 自然降级为 `stale`，不覆盖旧样本，不伪造心率/步数。
+2. **并发与情境优先级（防止多源互相覆盖门面）**：
+   - `sprite_state.json` 的并发写入由 `wrist@local` 通过同目录临时文件 + `os.replace` 保证原子性。
+   - 同一时间窗口内多个主动源（如 17:30 晚饭 `hungry`、久坐 `stretch`、晚安 `care`）触发门面更新时，遵循**高优情境保护**：若当前已有未过期且 `source == "agent"` 的 `hungry` 或 `care` 情境，低优久坐提醒仅调用 `wrist_reminder_push` 补一条轻提醒角标，不直接覆盖正在生效的高优表情；若需强覆盖仅限同级或更高优先级场景。
+   - 相同语义的定时提醒（如午饭/晚饭/周报）必须使用带日期的稳定 `reminder_id`（如 `meal_lunch_20261209`），同日重复执行时原地覆盖，不占用多条未读名额。
+3. **取消与静默边界**：
+   - 用户明确叫停某类主动关心（如久坐或晚安）时，优先在 `watch/WATCH.md` 中将对应规则移至 `## 留意` 改记 `log` 或删除该行，不关闭 `mi_health@local` 底层体征采集，以免破坏 `USER_INFORMATION` 查询与历史连续性。
+4. **平滑迁移**：
+   - `mi_health.sqlite3` 新增 `sync_meta.posture_transition_seq` 键时，旧库无此键默认按 `0` 初始化并在下次姿态边沿翻转时写入，无需停机迁移或重建表。
+   - `scheduler@release` 既有 3 个任务的升级采用「先读取原任务完整指令 → `cancel_schedule` → 立即 `schedule` 重建」方式，核对下次触发时间与原周期一致。
+5. **一键回滚**：
+   - 规则层回滚：删掉或注释 `watch/WATCH.md` 新增行即可在下一个值班周期内停止主动关心，零数据损失。
+   - 插件层回滚：`mi_health@local` 与 `wrist@local` 均保留 Git 历史提交，任一版本异常时可通过 `plugin_install` 指定上一已验证 commit 热切回退，严禁触碰正式 `akashic-core` 容器启停（`SEC-003`）。
+
+## 6. 分阶段实施方案
+
+每一阶段交付后均可独立验收；任一阶段暂停都不会影响已有线上功能：
+
+1. **阶段 1 · 修复 `mi_health` 姿态边沿去重（`v0.1.2`）**：
+   - 在 `mi_health/plugin.py` 接入 `posture_transition_seq` 持久化序号，同步 `wrist-plugins` worktree 并热刷激活；独立验收多轮 `active ↔ sedentary` 边沿翻转后 `watch@release` 状态正确回落。
+2. **阶段 2 · 定时提醒分级上腕（`scheduler@release`）**：
+   - 按 3.2 节更新「午饭提醒」「晚饭提醒」「每周周报提醒」三项周期任务指令（保持「Tibo 追踪」不上腕）；用 `list_schedules` 核对下次触发时间并演练一次 `wrist_sprite_set` + `wrist_reminder_push` 核验 `/sprite` 载荷 `< 2 KiB`。
+3. **阶段 3 · 补齐 `watch/WATCH.md` 晚安点检与高优外部事件上腕**：
+   - 在 `WATCH.md` 中补入 `[每天 23:30][长期]` 静默晚安门面点检，并在既有 Gmail 申诉、GPT 发布、LOL/Apex 大更新嘱托末尾补入 `<= 36` 字 `wrist_reminder_push` 同步要求。
+4. **阶段 4 · 表盘终稿收口与一次性侧载**：
+   - 清理 `watchface/src/chiu_face.lua` 调试黑条、补齐快捷区中文轻提示与戳小人 `vibrator` 轻震动，重新编译 `akashic-chiu-rw6.bin` 后一次性经 AstroBox 侧载上真机并立即恢复 `com.mi.health` 同步。
+
+## 7. 持久化状态与规则生命周期表
 
 | 对象与路径 | 单一写入方 | 正常新增与原位更新 | 逻辑失效方式 | 物理删除条件与授权者 | 恢复证据 |
 |---|---|---|---|---|---|
@@ -118,7 +149,7 @@
 | `workspace/watch/WATCH.md` | Akashic Agent / 用户 | 按行增删改嘱托，带 `[到 YYYY-MM-DD]` 与 `[长期]` | 到期未续自动移入 `archive.md` | 仅用户叫停或不再需要时删除对应行 | `watch/archive.md` 与 Git/备份留痕 |
 | `scheduler@release` 任务定义 | `scheduler@release` | 通过 `cancel_schedule` + `schedule` 原位升级任务指令 | 周期任务长期有效直至取消 | 仅用户明确取消时移除 | `list_schedules` 实时回读核对 |
 
-## 6. 端到端行为验收矩阵（TST-001）
+## 8. 端到端行为验收矩阵（TST-001）
 
 所有改动落地后，必须按真实行为逐项实测通过：
 
