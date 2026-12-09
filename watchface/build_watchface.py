@@ -15,6 +15,7 @@ import zlib
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
 APP_IMG = REPO / "watch-app/src/common/img"
+WF_ASSETS_V2 = ROOT / "assets_v2"
 COMPILER_DIR = REPO / "watchface-probe/.compiler"
 AOD_DIGITS = ROOT / "aod-digits"
 DIST_BIN = ROOT / "dist/akashic-chiu-rw6.bin"
@@ -192,33 +193,36 @@ def build() -> None:
         d.mkdir(parents=True, exist_ok=True)
     shutil.copytree(COMPILER_DIR, comp_dir)
 
-    # 1. 拷贝全部偶数尺寸主屏资源到 app/_lua/chiu/
-    required_imgs = [
-        "bg_v6.png", "time_frost.png", "badge_ring.png",
-        "ic_heart.png", "ic_step.png", "ic_clock.png", "ic_water.png",
-        "hero_watchface.png", "hero_happy.png", "hero_stretch.png", "hero_hungry.png",
-        "hero_care.png", "hero_poke_shy.png", "hero_poke_pout.png",
+    # 1. 拷贝全部偶数尺寸主屏资源（v2 极简大图派专属底图/大立绘 + 徽章小头像）到 app/_lua/chiu/
+    v2_imgs = [
+        "wf_bg_v2.png", "wf_time_frost_v2.png",
+        "wf_ic_heart.png", "wf_ic_step.png",
+        "wf_hero_watchface.png", "wf_hero_happy.png", "wf_hero_stretch.png", "wf_hero_hungry.png",
+        "wf_hero_care.png", "wf_hero_poke_shy.png", "wf_hero_poke_pout.png",
+    ]
+    shared_imgs = [
+        "badge_ring.png",
         "mini_happy.png", "mini_stretch.png", "mini_hungry.png",
         "mini_care.png", "mini_poke_shy.png", "mini_poke_pout.png",
     ]
-    for fn in required_imgs:
+    for fn in v2_imgs:
+        w, h = copy_even_png(WF_ASSETS_V2 / fn, app_dir / fn)
+        assert w % 2 == 0 and h % 2 == 0, f"Odd dimension for {fn}: {w}x{h}"
+    for fn in shared_imgs:
         w, h = copy_even_png(APP_IMG / fn, app_dir / fn)
         assert w % 2 == 0 and h % 2 == 0, f"Odd dimension for {fn}: {w}x{h}"
 
     shutil.copyfile(ROOT / "src/chiu_face.lua", app_dir / "chiu_face.lua")
 
-    # 2. 合成主屏 432x514 预览图（星夜瓷白底 + 主立绘 + 洁白时间底块 + 徽章 + 小图标）
-    bw, bh, prev = read_png_rgba(app_dir / "bg_v6.png")
+    # 2. 合成主屏 432x514 预览图（极简星夜大图底 + 296x296 主立绘 + 洁白时间底块 + 徽章 + 心率步数大图标）
+    bw, bh, prev = read_png_rgba(app_dir / "wf_bg_v2.png")
     for fn, ox, oy in (
-        ("hero_watchface.png", 144, 62),
-        ("time_frost.png", 10, 238),
-        ("badge_ring.png", 300, 2),
-        ("mini_happy.png", 315, 17),
-        ("mini_happy.png", 136, 342),
-        ("ic_heart.png", 236, 342),
-        ("ic_step.png", 314, 342),
-        ("ic_clock.png", 236, 371),
-        ("ic_water.png", 314, 371),
+        ("wf_hero_watchface.png", 132, 70),
+        ("wf_time_frost_v2.png", 10, 300),
+        ("badge_ring.png", 312, 2),
+        ("mini_happy.png", 327, 17),
+        ("wf_ic_heart.png", 254, 405),
+        ("wf_ic_step.png", 254, 456),
     ):
         sw, sh, srgba = read_png_rgba(app_dir / fn)
         alpha_blit(prev, bw, bh, srgba, sw, sh, ox, oy)
