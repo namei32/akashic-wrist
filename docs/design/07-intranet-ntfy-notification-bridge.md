@@ -130,7 +130,11 @@ Watch / Scheduler / 外卖比价回调
 1. **阶段 A · WSL 内网 `ntfy` 服务与 UDS/Tailnet 桥接**：安装开源 `ntfy` Linux amd64 二进制，配置 `deny-all` 鉴权 + 随机私有 topic + `15m` 缓存，启动 `akashic-wrist-ntfy.service`（及 UDS 桥），配置 Tailscale `100.98.48.39:2238 -> 127.0.0.1:12238`。
 2. **阶段 B · `wrist@local v0.4.0` 代码实现与单测**：实现 `ntfy_client.py`（纯标准库异步 UDS HTTP POST）、升级 `state.py`（静音与去重闸门）与 `plugin.py`（`wrist_reminder_push` 集成），同步 `wrist-plugins` worktree 并跑通全套单测。
 3. **阶段 C · 热刷激活与内网联调**：热激活 `wrist@local v0.4.0`，在宿主机通过 Tailnet `http://100.98.48.39:2238/<topic>/json` 实测收到 `wrist_reminder_push` 触发的真实消息，并验证静音、防重与故障隔离。
-4. **阶段 D · 手机端接通真机震表（需手机端安装 `ntfy` 并开启通知白名单）**：手机安装开源 `ntfy` 客户端订阅私有 topic，开启小米运动健康单 App 白名单，实测 1 秒震表弹窗；顺手将「啾啾手表」置顶至应用顺序第一位。
+4. **阶段 D · 手机端接通真机震表（2026-12-09 实测打通）**：
+   - 手机安装开源 F-Droid 正式版 `ntfy-1.25.2-fdroid-release.apk`（不依赖 Google FCM），授予 `POST_NOTIFICATIONS` 与电池优化白名单；
+   - **实测陷阱**：默认 HTTP 流模式在 Tailnet TCP 端口下会触发「连接错误 / 正在重新连接」，在 `ntfy` 客户端切至 **WebSockets** 模式后立即稳定在线；
+   - 已静默授予「小米运动健康」通知使用权（`com.mi.health/com.xiaomi.fitness.notify.NotifySyncService`），切换至「自定义消息通知」白名单并开启 `ntfy`；
+   - 2026-12-09 14:26 CST 实测调用 `wrist_reminder_push` 返回 `notify_status="sent"`（同 ID 二次调用返回 `deduped`），手机 `dumpsys notification` 1 秒内弹出 `io.heckel.ntfy`（`ntfy-high` 通道，标题「啾啾 · 啾啾内网连通」，中文正文无乱码）并交由小米运动健康转发上腕。
 
 ### 7.2 验收标准
 1. **安全与隔离验证**：`127.0.0.1:12238` 未绑定 `0.0.0.0`；无鉴权访问返回 `403`；带正确 Bearer token 可经 Tailnet `http://100.98.48.39:2238` 订阅。
