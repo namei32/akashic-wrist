@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Automated Vela 5.0 (432x514) emulator test & screenshot runner.
- * Launches Vela_Miwear5, pushes & installs com.akashic.wrist .rpk, starts the app,
- * captures home screen + optional tap interaction screenshots via gRPC, and cleans up.
+ * Automated Vela 5.0 (432x514) emulator test & screenshot runner for Decision Pad v0.5.0.
+ * Captures pad_home.png (plus pad_poke.png, or pad_decided.png when --tap-approve is passed).
  */
 const fs = require('fs');
 const path = require('path');
@@ -20,31 +19,23 @@ const RPK_PATH = process.argv[2]
 const OUT_DIR = process.argv[3]
   ? path.resolve(process.argv[3])
   : '/home/namei/.akashic/workspace/.shots';
+const TAP_APPROVE = process.argv.includes('--tap-approve');
+const SHOT_PREFIX = process.argv.find((a) => a.startsWith('--prefix='))?.split('=')[1] || 'pad';
 
 const ADB_DIR = path.join(EMU_ROOT, '@miwt', 'adb', 'bin', 'linux');
 process.env.PATH = `${ADB_DIR}:${process.env.PATH || ''}`;
-if (!process.env.DISPLAY) process.env.DISPLAY = ':0';
-if (!process.env.XDG_RUNTIME_DIR) process.env.XDG_RUNTIME_DIR = `/run/user/${process.getuid()}`;
+process.env.ADB_MDNS = '0';
+// Force true -no-window headless mode so WSLg/X11 restarts never crash Qt
+delete process.env.DISPLAY;
+delete process.env.WAYLAND_DISPLAY;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function sendTap(agent, sn, x, y) {
+async function sendTap(agent, x, y) {
   if (agent && typeof agent.sendMouse === 'function') {
     agent.sendMouse({ x, y, buttons: 1 });
     await sleep(110);
     agent.sendMouse({ x, y, buttons: 0 });
-    return true;
-  }
-  return false;
-}
-
-async function sendSwipeLeft(agent, y) {
-  if (agent && typeof agent.sendMouse === 'function') {
-    for (let x = 360; x >= 60; x -= 50) {
-      agent.sendMouse({ x, y, buttons: 1 });
-      await sleep(30);
-    }
-    agent.sendMouse({ x: 60, y, buttons: 0 });
     return true;
   }
   return false;
@@ -66,13 +57,19 @@ async function sendSwipeLeft(agent, y) {
     const startRes = await mgr.startVvd({
       vvdName: 'Vela_Miwear5',
       origin: emu.IStartOrigin.IDE,
+      qtHideWindow: true,
       stdoutCallback: (line) => {
         if (/render_\.sem OK/i.test(line)) rendered = true;
         if (/error|exception|failed|render_/i.test(line)) {
           kernelLines.push(String(line).trim());
         }
       },
-      stderrCallback: () => {}
+      stderrCallback: (line) => {
+        const s = String(line || '').trim();
+        if (s && /error|fatal|abort|segfault|fail|cannot|assert/i.test(s)) {
+          console.error('[emu-stderr]', s);
+        }
+      }
     });
 
     const inst = startRes.emulatorInstance;
@@ -94,33 +91,33 @@ async function sendSwipeLeft(agent, y) {
     for (let i = 0; i < 30; i++) {
       await sleep(1000);
       if (rendered) {
-        await sleep(2500);
+        await sleep(3000);
         break;
       }
     }
 
-    const homeShot = path.join(OUT_DIR, 'sg3_home.png');
+    const mainShot = path.join(OUT_DIR, `${SHOT_PREFIX}_main.png`);
     const img1 = await agent.getScreenshot();
-    fs.writeFileSync(homeShot, img1);
-    console.log(`[emu] Saved home screenshot: ${homeShot} (${img1.length} bytes, rendered=${rendered})`);
+    fs.writeFileSync(mainShot, img1);
+    console.log(`[emu] Saved screenshot: ${mainShot} (${img1.length} bytes, rendered=${rendered})`);
 
-    // Tap "饿了" button (center x=271, y=450) to verify in-screen modal
-    await sendTap(agent, inst.sn, 271, 408);
-    await sleep(1200);
-    const eatShot = path.join(OUT_DIR, 'sg3_eat_modal.png');
-    const img2 = await agent.getScreenshot();
-    fs.writeFileSync(eatShot, img2);
-    console.log(`[emu] Saved modal screenshot: ${eatShot} (${img2.length} bytes)`);
-
-    // Close modal (tap mask top-left) and swipe left to verify Page 2 quick status cards
-    await sendTap(agent, inst.sn, 20, 20);
-    await sleep(600);
-    await sendSwipeLeft(agent, 250);
-    await sleep(1200);
-    const p2Shot = path.join(OUT_DIR, 'sg3_page2.png');
-    const img3 = await agent.getScreenshot();
-    fs.writeFileSync(p2Shot, img3);
-    console.log(`[emu] Saved page2 screenshot: ${p2Shot} (${img3.length} bytes)`);
+    if (TAP_APPROVE) {
+      // Tap right reply-yes button (left=198..400, top=422..476 -> center 299, 449)
+      await sendTap(agent, 299, 449);
+      await sleep(1500);
+      const decidedShot = path.join(OUT_DIR, `${SHOT_PREFIX}_decided.png`);
+      const img2 = await agent.getScreenshot();
+      fs.writeFileSync(decidedShot, img2);
+      console.log(`[emu] Saved decided screenshot: ${decidedShot} (${img2.length} bytes)`);
+    } else {
+      // Poke giant centered hero character (center 216, 280)
+      await sendTap(agent, 216, 280);
+      await sleep(900);
+      const pokeShot = path.join(OUT_DIR, `${SHOT_PREFIX}_poke.png`);
+      const img2 = await agent.getScreenshot();
+      fs.writeFileSync(pokeShot, img2);
+      console.log(`[emu] Saved poke screenshot: ${pokeShot} (${img2.length} bytes)`);
+    }
 
     if (kernelLines.length) {
       console.log('[emu] Relevant log tail:\n' + kernelLines.slice(-8).join('\n'));

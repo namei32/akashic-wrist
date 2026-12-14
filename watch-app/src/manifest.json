@@ -1,8 +1,8 @@
 {
   "package": "com.akashic.wrist",
-  "name": "啾啾手表",
-  "versionName": "0.4.0",
-  "versionCode": 7,
+  "name": "啾啾拍板",
+  "versionName": "0.7.0",
+  "versionCode": 10,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [
@@ -17,12 +17,6 @@
     },
     {
       "name": "system.storage"
-    },
-    {
-      "name": "system.file"
-    },
-    {
-      "name": "system.device"
     },
     {
       "name": "system.battery"
@@ -44,6 +38,6 @@
   "display": {
     "fullScreen": true,
     "titleBar": false,
-    "backgroundColor": "#ddd2fa"
+    "backgroundColor": "#040409"
   }
 }

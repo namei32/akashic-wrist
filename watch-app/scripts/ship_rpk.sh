@@ -7,7 +7,7 @@ SHOT_DIR="${1:-/home/namei/.akashic/workspace/.shots}"
 ASTRO_DIR="$REPO_DIR/spikes/local/astrobox"
 WS_OUT="/home/namei/.akashic/workspace/prototypes/wrist-design"
 
-echo "[1/5] Baking 432x466 frosted-glass assets..."
+echo "[1/5] Baking 432x514 Decision Pad assets..."
 python3 "$APP_DIR/scripts/bake_assets.py"
 
 echo "[2/5] Checking locked aiot-toolkit@1.1.4..."
@@ -40,7 +40,7 @@ console.log("[3/5] Verified build/manifest.json: toolkit=" + m.packageInfo.toolk
 '
 
 echo "[4/5] Running headless Vela 5.0 emulator install & screenshot..."
-node "$APP_DIR/scripts/emu_test_and_shot.js" "$RPK" "$SHOT_DIR"
+node "$APP_DIR/scripts/emu_test_and_shot.js" "$RPK" "$SHOT_DIR" --prefix=pad_idle
 
 echo "[5/5] Syncing .rpk to AstroBox & workspace drop folders..."
 mkdir -p "$ASTRO_DIR" "$WS_OUT"
@@ -48,6 +48,6 @@ cp -f "$RPK" "$ASTRO_DIR/"
 cp -f "$RPK" "$WS_OUT/"
 
 echo "DONE:"
-echo "  RPK:   $RPK ($(du -h "$RPK" | cut -f1))"
-echo "  HOME:  $SHOT_DIR/sg3_home.png"
-echo "  MODAL: $SHOT_DIR/sg3_eat_modal.png"
+echo "  RPK:  $RPK ($(du -h "$RPK" | cut -f1))"
+echo "  MAIN: $SHOT_DIR/pad_idle_main.png"
+echo "  POKE: $SHOT_DIR/pad_idle_poke.png"

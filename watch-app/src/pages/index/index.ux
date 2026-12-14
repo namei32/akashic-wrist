@@ -1,269 +1,235 @@
 <template>
-  <div class="page-root" onswipe="onPageSwipe">
-    <image class="bg-layer" src="/common/img/bg_v6.png" />
+  <div class="page-root">
+    <!-- 全屏无界星海 AMOLED 背景（零卡片盒） -->
+    <image class="bg-layer" src="{{bgSrc}}"></image>
 
-    <!-- 破框中央主立绘（246x246 1:1 贴纸白边极锐版，点击可戳互动） -->
+    <!-- 顶部无框极轻状态栏：左电量点 + 右日期（提议态显示时间） -->
+    <div class="top-micro" onclick="onRefreshPad">
+      <div class="tm-batt">
+        <div class="tm-dot"></div>
+        <text class="tm-batt-txt">{{batteryPct}}%</text>
+      </div>
+      <text class="tm-right">{{hasProposal ? (hourStr + ':' + minStr) : (dateStr + ' ' + weekdayStr)}}</text>
+    </div>
+
+    <!-- ======================================================
+         态 1：顺口提议态 -> 超大居中立绘 + 丝滑暗幕 + 零对话框台词 + 轻回应
+         ====================================================== -->
     <image
-      class="hero-img"
+      class="prop-hero"
+      if="{{hasProposal}}"
+      src="{{propHeroSrc}}"
+      onclick="onPokePeek"
+    ></image>
+
+    <image class="scrim-prop" if="{{hasProposal}}" src="/common/img/scrim_bottom.png"></image>
+
+    <div class="prop-voice" if="{{hasProposal}}">
+      <text class="prop-title">{{propTitle}}</text>
+      <text class="prop-summary" if="{{propSummary !== ''}}">{{propSummary}}</text>
+    </div>
+
+    <div class="reply-row" if="{{hasProposal}}">
+      <div class="reply-no" onclick="onTapReject">
+        <text class="reply-no-txt">{{rejectLabel}}</text>
+      </div>
+      <div class="reply-yes-wrap" onclick="onTapApprove">
+        <image class="reply-yes-bg" src="/common/img/btn_approve_grad.png"></image>
+        <text class="reply-yes-txt">{{approveLabel}}</text>
+      </div>
+    </div>
+
+    <!-- ======================================================
+         态 2：自由情感表达 & 静谧陪伴态（零对话框、无钟点硬编码台词）
+         ====================================================== -->
+    <div
+      class="{{activeVoice !== '' ? (slotCount > 0 ? 'clock-compact-slots' : 'clock-compact') : (slotCount > 0 ? 'clock-mid' : 'clock-large')}}"
+      if="{{!hasProposal}}"
+      onclick="onRefreshPad"
+    >
+      <div class="clock-row">
+        <text class="{{activeVoice !== '' ? 'clock-hh-sm' : 'clock-hh-lg'}}">{{hourStr}}</text>
+        <text class="{{activeVoice !== '' ? (colonDim ? 'clock-col-sm-dim' : 'clock-col-sm') : (colonDim ? 'clock-col-lg-dim' : 'clock-col-lg')}}">:</text>
+        <text class="{{activeVoice !== '' ? 'clock-mm-sm' : 'clock-mm-lg'}}">{{minStr}}</text>
+      </div>
+    </div>
+
+    <!-- 超大居中主角立绘（表情完全由 watch/服务端 mood 动态驱动，点击可互动） -->
+    <image
+      class="{{activeVoice !== '' ? (slotCount > 0 ? 'hero-expr-slots' : 'hero-expr-free') : (slotCount > 0 ? 'hero-quiet-slots' : 'hero-quiet-free')}}"
+      if="{{!hasProposal}}"
       src="{{heroSrc}}"
       onclick="onPokeHero"
-    />
+    ></image>
 
-    <!-- 前景洁白时间块（紧贴画框左下内角） -->
-    <image class="time-frost" src="/common/img/time_frost.png" />
-    <div class="time-box" onclick="onCycleScene">
-      <text class="time-text">{{timeStr}}</text>
-    </div>
-
-    <!-- 顶部左侧：电量 + 一句轻关心（点击切换 4 情境预览） -->
-    <div class="top-card-hit" onclick="onCycleScene">
-      <text class="top-batt">电量: {{batteryPct}}%</text>
-      <text class="top-care">{{careMsg}}</text>
-    </div>
-
-    <!-- 右上圆形破框徽章 + 倾斜光环（完整留白零裁切） -->
-    <image class="badge-ring" src="/common/img/badge_ring.png" />
+    <!-- 底部丝滑暗幕：有自由台词时托起柔和无框文字，有动态槽时柔和衔接衣摆 -->
     <image
-      class="badge-avatar"
-      src="{{miniSrc}}"
+      class="{{slotCount > 0 ? 'scrim-expr-slots' : 'scrim-expr-free'}}"
+      if="{{!hasProposal && activeVoice !== ''}}"
+      src="/common/img/scrim_bottom.png"
       onclick="onPokeHero"
-    />
+    ></image>
+    <image
+      class="scrim-slots"
+      if="{{!hasProposal && activeVoice === '' && slotCount > 0}}"
+      src="/common/img/scrim_slots.png"
+      onclick="onPokeHero"
+    ></image>
 
-    <!-- 左下：当前心情 + Q 版小头像 + 日期与秒表 -->
-    <div class="mood-hit" onclick="onCycleScene">
-      <text class="mood-label">当前心情</text>
-      <text class="mood-val">{{moodTitle}}</text>
-      <text class="mood-face">{{moodFace}}</text>
-    </div>
-    <image class="mood-mini" src="{{miniSrc}}" onclick="onCycleScene" />
-    <div class="date-hit" onclick="onCycleScene">
-      <div class="date-left">
-        <text class="date-week">今天 {{weekdayStr}}</text>
-        <text class="date-md">{{dateStr}}</text>
-      </div>
-      <text class="sec-val">{{secStr}}S</text>
+    <!-- 零对话框自然说话区（watch 自由表达或点戳接话，0 槽时下方彻底纯净留白） -->
+    <div
+      class="{{slotCount > 0 ? 'voice-box-slots' : 'voice-box-free'}}"
+      if="{{!hasProposal && activeVoice !== ''}}"
+      onclick="onPokeHero"
+    >
+      <text class="{{slotCount > 0 ? 'voice-txt-slots' : 'voice-txt-free'}}">{{activeVoice}}</text>
     </div>
 
-    <!-- 右中：2x2 身体数据（独立图标 + Flex 垂直居中，真机永不错位） -->
-    <div class="health-grid">
-      <div class="health-row">
-        <div class="health-cell">
-          <image class="h-ic" src="/common/img/ic_heart.png" />
-          <text class="metric-val">{{hrVal}}</text>
-        </div>
-        <div class="health-cell">
-          <image class="h-ic" src="/common/img/ic_step.png" />
-          <text class="metric-val">{{stepVal}}</text>
-        </div>
-      </div>
-      <div class="health-row">
-        <div class="health-cell">
-          <image class="h-ic" src="/common/img/ic_clock.png" />
-          <text class="metric-val">{{sitVal}}</text>
-        </div>
-        <div class="health-cell">
-          <image class="h-ic" src="/common/img/ic_water.png" />
-          <text class="metric-val">{{waterVal}}</text>
-        </div>
+    <!-- 底部极轻动态槽（扁平结构 + show，确保动态 0->2 切槽 100% 渲染） -->
+    <div class="slots-bar-single" show="{{!hasProposal && slotCount === 1}}">
+      <div class="slot-single-btn" onclick="onTapSlot0">
+        <text class="slot-btn-txt">{{slot0Label}}</text>
       </div>
     </div>
 
-    <!-- 右下双快捷按钮（饿了 / 提醒） -->
-    <div class="tile-hit tile-eat" onclick="onOpenEat">
-      <text class="tile-label">饿了</text>
-    </div>
-    <div class="tile-hit tile-rem" onclick="onOpenRemind">
-      <text class="tile-label">提醒</text>
-    </div>
-    <div class="rem-badge" if="{{remindCount > 0}}">
-      <text class="rem-badge-txt">{{remindCount}}</text>
-    </div>
-
-    <!-- 底部极简翻页小点（可左滑也可直接点切到第 2 屏） -->
-    <div class="pager-hit" onclick="onOpenPage2">
-      <div class="dot-active"></div>
-      <div class="dot-idle"></div>
-    </div>
-
-    <!-- 第 2 屏：轻状态快捷卡（准备睡了 / 去动动了 / 喝水 +1） -->
-    <div class="page2-layer" if="{{pageIdx === 1}}">
-      <div class="p2-header">
-        <div class="p2-back-btn" onclick="onBackPage1">
-          <text class="p2-back-txt">&lt; 返回</text>
-        </div>
-        <text class="p2-title">轻状态</text>
-        <div class="p2-dots">
-          <div class="dot-idle"></div>
-          <div class="dot-active"></div>
-        </div>
+    <div class="slots-bar-dual" show="{{!hasProposal && slotCount === 2}}">
+      <div class="slot-dual-btn" onclick="onTapSlot0">
+        <text class="slot-btn-txt">{{slot0Label}}</text>
       </div>
-
-      <div class="p2-list">
-        <div class="p2-card" onclick="onTapSleepIntent">
-          <image class="p2-avatar" src="/common/img/mini_care.png" />
-          <div class="p2-meta">
-            <text class="p2-card-title">准备睡了</text>
-            <text class="p2-card-sub">今晚开启免打扰 · 切晚安态</text>
-          </div>
-        </div>
-
-        <div class="p2-card" onclick="onTapStretchDone">
-          <image class="p2-avatar" src="/common/img/mini_stretch.png" />
-          <div class="p2-meta">
-            <text class="p2-card-title">去动动了</text>
-            <text class="p2-card-sub">消掉久坐提醒 90 分钟</text>
-          </div>
-        </div>
-
-        <div class="p2-card" onclick="onTapWaterLog">
-          <image class="p2-avatar" src="/common/img/mini_happy.png" />
-          <div class="p2-meta">
-            <text class="p2-card-title">喝水 +1</text>
-            <text class="p2-card-sub">今日已喝 {{waterCups}} 杯水</text>
-          </div>
-        </div>
-      </div>
-
-      <div class="p2-toast" if="{{p2Toast !== ''}}">
-        <text class="p2-toast-txt">{{p2Toast}}</text>
+      <div class="slot-dual-btn" onclick="onTapSlot1">
+        <text class="slot-btn-txt">{{slot1Label}}</text>
       </div>
     </div>
 
-    <!-- 快捷确认/提醒弹层 -->
-    <div class="overlay-mask" if="{{modalMode !== ''}}" onclick="onCloseModal">
-      <div class="overlay-card" onclick="onNoop">
-        <image class="ov-img" src="{{modalImg}}" />
-        <text class="ov-title">{{modalTitle}}</text>
-        <text class="ov-desc">{{modalDesc}}</text>
-        <div class="ov-btn" onclick="onConfirmModal">
-          <text class="ov-btn-txt">{{modalBtn}}</text>
+    <!-- ======================================================
+         态 3：动态槽轻声确认层（零弹窗卡片盒，大立绘自然轻问）
+         ====================================================== -->
+    <div class="confirm-veil" if="{{confirmSlot !== null}}" onclick="onCancelConfirm">
+      <image class="confirm-hero" src="/common/img/hero_care.png" onclick="onNoop"></image>
+      <div class="confirm-voice" onclick="onNoop">
+        <text class="confirm-q">要我帮你「{{confirmSlot.label}}」吗？</text>
+        <text class="confirm-sub">点头我就悄悄去弄好~</text>
+      </div>
+      <div class="reply-row" onclick="onNoop">
+        <div class="reply-no" onclick="onCancelConfirm">
+          <text class="reply-no-txt">先不用</text>
+        </div>
+        <div class="reply-yes-wrap" onclick="onConfirmSlot">
+          <image class="reply-yes-bg" src="/common/img/btn_approve_grad.png"></image>
+          <text class="reply-yes-txt">嗯，好呀</text>
         </div>
       </div>
+    </div>
+
+    <!-- 0ms 自然口语轻反馈 -->
+    <div class="toast-bar" if="{{toastMsg !== ''}}">
+      <text class="toast-txt">{{toastMsg}}</text>
     </div>
   </div>
 </template>
 
 <script>
 import battery from '@system.battery'
-import vibrator from '@system.vibrator'
 import fetch from '@system.fetch'
 import storage from '@system.storage'
-import file from '@system.file'
+import vibrator from '@system.vibrator'
 import { API_BASE, WRIST_TOKEN } from '../../common/local_secret'
 
 const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-const CACHE_KEY = 'akashic_wrist_sprite_v1'
-const BRIDGE_URI = 'internal://files/sprite_state.json'
+const CACHE_KEY = 'akashic_pad_cache_v1'
 
-const MOOD_ASSETS = {
-  daily_accompany: { hero: '/common/img/hero_watchface.png', mini: '/common/img/mini_happy.png' },
-  happy:           { hero: '/common/img/hero_happy.png',     mini: '/common/img/mini_happy.png' },
-  stretch:         { hero: '/common/img/hero_stretch.png',   mini: '/common/img/mini_stretch.png' },
-  hungry:          { hero: '/common/img/hero_hungry.png',    mini: '/common/img/mini_hungry.png' },
-  care:            { hero: '/common/img/hero_care.png',      mini: '/common/img/mini_care.png' },
-  poke_shy:        { hero: '/common/img/hero_poke_shy.png',  mini: '/common/img/mini_poke_shy.png' },
-  poke_pout:       { hero: '/common/img/hero_poke_pout.png', mini: '/common/img/mini_poke_pout.png' }
+const ASSETS = {
+  bg_idle: '/common/img/bg_star_idle.png',
+  bg_night: '/common/img/bg_star_night.png',
+  bg_prop: '/common/img/bg_star_prop.png',
+  calm: '/common/img/hero_watchface.png',
+  happy: '/common/img/hero_happy.png',
+  care: '/common/img/hero_care.png',
+  sleepy: '/common/img/hero_sleepy.png',
+  shy: '/common/img/hero_poke_shy.png',
+  pout: '/common/img/hero_poke_pout.png'
 }
 
-const DEFAULT_SPRITE = {
-  mood: 'daily_accompany',
-  greet: '在陪着你呀,记得喝水',
-  mood_label: '陪伴中',
-  face: '(*^_^*)',
-  metrics: { hr_bpm: null, steps: null, sit_minutes: null, vitality_pct: null, status: 'unavailable' },
-  unread_count: 0,
-  reminders: []
-}
+const POKE_CYCLE = [
+  { mood: 'shy', text: '别戳啦，我在呢~' },
+  { mood: 'pout', text: '再戳就鼓脸给你看!' },
+  { mood: 'care', text: '嘿嘿，给你个抱抱~' },
+  { mood: 'happy', text: '有小事随时叫我呀' }
+]
 
 export default {
   private: {
-    pageIdx: 0,
-    waterCups: 0,
-    p2Toast: '',
-    p2ToastTimer: null,
-    pokeCount: 0,
-    pokeTimer: null,
     clockTimer: null,
     syncTimer: null,
+    pokeTimer: null,
+    toastTimer: null,
     syncing: false,
-    lastSprite: null,
-    reminders: [],
-    heroSrc: MOOD_ASSETS.daily_accompany.hero,
-    miniSrc: MOOD_ASSETS.daily_accompany.mini,
-    careMsg: DEFAULT_SPRITE.greet,
-    moodTitle: DEFAULT_SPRITE.mood_label,
-    moodFace: DEFAULT_SPRITE.face,
-    hrVal: '--',
-    stepVal: '--',
-    sitVal: '--',
-    waterVal: '--',
+    submitting: false,
+    pokeIdx: -1,
     batteryPct: 86,
-    timeStr: '12:30',
-    secStr: '00',
-    weekdayStr: '周二',
-    dateStr: '12月08日',
-    remindCount: 0,
-    modalMode: '',
-    modalTitle: '',
-    modalDesc: '',
-    modalBtn: '好哒',
-    modalImg: '/common/img/hero_hungry.png'
+    hourStr: '18',
+    minStr: '15',
+    colonDim: false,
+    dateStr: '12月14日',
+    weekdayStr: '周一',
+    isNight: false,
+    bgSrc: ASSETS.bg_idle,
+    heroSrc: ASSETS.calm,
+    propHeroSrc: ASSETS.care,
+    exprText: '',
+    exprMood: 'calm',
+    exprExpiresTs: 0,
+    pokeText: '',
+    activeVoice: '',
+    hasProposal: false,
+    proposal: null,
+    propTitle: '',
+    propSummary: '',
+    propMood: 'care',
+    approveLabel: '好呀，去吧',
+    rejectLabel: '先不用啦',
+    quickSlots: [],
+    slotCount: 0,
+    slot0Label: '',
+    slot1Label: '',
+    confirmSlot: null,
+    toastMsg: ''
   },
 
   onInit() {
-    this.updateClock()
+    this.updateClock(false)
     this.readBattery()
-    this.loadCachedSprite()
+    this.loadCachedPad()
   },
 
   onShow() {
-    this.updateClock()
+    this.updateClock(false)
     this.readBattery()
-    this.startClock()
-    this.fetchSprite()
-    this.startSyncLoop()
+    this.startTimers()
+    this.fetchPad(false)
   },
 
   onHide() {
-    this.stopClock()
-    this.stopSyncLoop()
+    this.stopTimers()
   },
 
   onDestroy() {
-    this.stopClock()
-    this.stopSyncLoop()
-    if (this.pokeTimer) {
-      clearTimeout(this.pokeTimer)
-      this.pokeTimer = null
-    }
-    if (this.p2ToastTimer) {
-      clearTimeout(this.p2ToastTimer)
-      this.p2ToastTimer = null
-    }
+    this.stopTimers()
+    if (this.pokeTimer) clearTimeout(this.pokeTimer)
+    if (this.toastTimer) clearTimeout(this.toastTimer)
   },
 
-  startClock() {
-    this.stopClock()
-    this.clockTimer = setInterval(() => {
-      this.updateClock()
-    }, 1000)
+  startTimers() {
+    this.stopTimers()
+    this.clockTimer = setInterval(() => this.updateClock(true), 1000)
+    this.syncTimer = setInterval(() => this.fetchPad(false), 60000)
   },
 
-  stopClock() {
+  stopTimers() {
     if (this.clockTimer) {
       clearInterval(this.clockTimer)
       this.clockTimer = null
     }
-  },
-
-  startSyncLoop() {
-    this.stopSyncLoop()
-    this.syncTimer = setInterval(() => {
-      this.fetchSprite()
-    }, 60000)
-  },
-
-  stopSyncLoop() {
     if (this.syncTimer) {
       clearInterval(this.syncTimer)
       this.syncTimer = null
@@ -274,12 +240,56 @@ export default {
     return n < 10 ? '0' + n : '' + n
   },
 
-  updateClock() {
+  spriteForMood(mood, fallback) {
+    const key = typeof mood === 'string' ? mood.trim().toLowerCase() : ''
+    if (key && ASSETS[key]) return ASSETS[key]
+    return ASSETS[fallback || 'calm']
+  },
+
+  refreshVisuals() {
+    const hour = new Date().getHours()
+    this.isNight = hour >= 22 || hour < 6
+
+    if (this.hasProposal) {
+      this.bgSrc = ASSETS.bg_prop
+      this.propHeroSrc = this.spriteForMood(this.propMood, 'care')
+      this.activeVoice = ''
+      return
+    }
+
+    this.bgSrc = this.isNight ? ASSETS.bg_night : ASSETS.bg_idle
+
+    if (this.pokeIdx >= 0 && this.pokeIdx < POKE_CYCLE.length) {
+      const item = POKE_CYCLE[this.pokeIdx]
+      this.heroSrc = this.spriteForMood(item.mood, 'calm')
+      this.activeVoice = item.text
+      return
+    }
+
+    this.heroSrc = this.spriteForMood(this.exprMood, 'calm')
+    this.activeVoice = this.exprText
+  },
+
+  updateClock(toggleColon) {
     const d = new Date()
-    this.timeStr = this.pad2(d.getHours()) + ':' + this.pad2(d.getMinutes())
-    this.secStr = this.pad2(d.getSeconds())
-    this.weekdayStr = WEEK_NAMES[d.getDay()]
+    const nowSec = Math.floor(Date.now() / 1000)
+    this.hourStr = this.pad2(d.getHours())
+    this.minStr = this.pad2(d.getMinutes())
     this.dateStr = this.pad2(d.getMonth() + 1) + '月' + this.pad2(d.getDate()) + '日'
+    this.weekdayStr = WEEK_NAMES[d.getDay()]
+    if (toggleColon) {
+      this.colonDim = !this.colonDim
+    }
+    if (this.hasProposal && this.proposal) {
+      const exp = Number(this.proposal.expires_ts || 0)
+      if (exp > 0 && exp <= nowSec) {
+        this.clearProposalLocal()
+      }
+    }
+    if (this.exprExpiresTs > 0 && this.exprExpiresTs <= nowSec) {
+      this.clearExpressionLocal()
+    }
+    this.refreshVisuals()
   },
 
   readBattery() {
@@ -301,52 +311,98 @@ export default {
     } catch (e) {}
   },
 
-  makeActionId(prefix) {
-    const rnd = Math.floor(Math.random() * 9000 + 1000)
-    return prefix + '_' + Date.now() + '_' + rnd
+  showToast(msg) {
+    this.toastMsg = msg || ''
+    if (this.toastTimer) clearTimeout(this.toastTimer)
+    this.toastTimer = setTimeout(() => {
+      this.toastMsg = ''
+      this.toastTimer = null
+    }, 2200)
   },
 
-  applySprite(data) {
+  makeReqId(prefix) {
+    return prefix + '_' + Date.now() + '_' + Math.floor(Math.random() * 9000 + 1000)
+  },
+
+  isProposalValid(prop) {
+    if (!prop || typeof prop !== 'object' || !prop.proposal_id) return false
+    const exp = Number(prop.expires_ts || 0)
+    return exp > Math.floor(Date.now() / 1000)
+  },
+
+  isExpressionValid(expr) {
+    if (!expr || typeof expr !== 'object') return false
+    const exp = Number(expr.expires_ts || 0)
+    if (exp > 0 && exp <= Math.floor(Date.now() / 1000)) return false
+    const txt = typeof expr.text === 'string' ? expr.text.trim() : ''
+    const mood = typeof expr.mood === 'string' ? expr.mood.trim() : ''
+    return txt !== '' || mood !== ''
+  },
+
+  clearProposalLocal() {
+    this.hasProposal = false
+    this.proposal = null
+    this.propTitle = ''
+    this.propSummary = ''
+    this.propMood = 'care'
+    this.refreshVisuals()
+  },
+
+  clearExpressionLocal() {
+    this.exprText = ''
+    this.exprMood = 'calm'
+    this.exprExpiresTs = 0
+  },
+
+  applyPadData(data) {
     if (!data || typeof data !== 'object') return
-    this.lastSprite = data
-    const moodKey = data.mood && MOOD_ASSETS[data.mood] ? data.mood : 'daily_accompany'
-    const assets = MOOD_ASSETS[moodKey]
-    this.heroSrc = assets.hero
-    this.miniSrc = assets.mini
-    if (data.greet) this.careMsg = String(data.greet)
-    if (data.mood_label) this.moodTitle = String(data.mood_label)
-    if (data.face) this.moodFace = String(data.face)
 
-    const m = data.metrics && typeof data.metrics === 'object' ? data.metrics : null
-    if (m && m.status === 'fresh') {
-      this.hrVal = m.hr_bpm !== null && m.hr_bpm !== undefined ? String(m.hr_bpm) : '--'
-      this.stepVal = m.steps !== null && m.steps !== undefined ? String(m.steps) : '--'
-      this.sitVal = m.sit_minutes !== null && m.sit_minutes !== undefined ? (String(m.sit_minutes) + 'm') : '--'
-      this.waterVal = m.vitality_pct !== null && m.vitality_pct !== undefined ? (String(m.vitality_pct) + '%') : '--'
+    // 自由情感表达：优先读取 expression { mood, text, expires_ts }；过期或空时静默留白陪伴
+    if (this.isExpressionValid(data.expression)) {
+      const e = data.expression
+      this.exprText = typeof e.text === 'string' ? e.text.trim() : ''
+      this.exprMood = typeof e.mood === 'string' && e.mood.trim() ? e.mood.trim().toLowerCase() : 'calm'
+      this.exprExpiresTs = Number(e.expires_ts || 0)
     } else {
-      this.hrVal = '--'
-      this.stepVal = '--'
-      this.sitVal = '--'
-      this.waterVal = '--'
+      this.clearExpressionLocal()
+      // 向后兼容旧版服务端：非默认套话才显示，默认 "在陪着你呀" 保持静默留白
+      if (typeof data.companion_line === 'string') {
+        const line = data.companion_line.trim()
+        if (line && line !== '在陪着你呀') {
+          this.exprText = line
+        }
+      }
     }
 
-    const rems = Array.isArray(data.reminders) ? data.reminders : []
-    this.reminders = rems
-    this.remindCount = typeof data.unread_count === 'number' ? data.unread_count : rems.length
-    if (typeof data.water_count === 'number' && data.water_count >= 0) {
-      this.waterCups = data.water_count
+    const slots = Array.isArray(data.quick_slots) ? data.quick_slots.slice(0, 2) : []
+    this.quickSlots = slots
+    this.slotCount = slots.length
+    this.slot0Label = slots[0] ? String(slots[0].label || '') : ''
+    this.slot1Label = slots[1] ? String(slots[1].label || '') : ''
+
+    if (this.isProposalValid(data.proposal)) {
+      const p = data.proposal
+      this.proposal = p
+      this.propTitle = String(p.title || '')
+      this.propSummary = String(p.summary || '')
+      this.propMood = typeof p.mood === 'string' && p.mood.trim() ? p.mood.trim().toLowerCase() : 'care'
+      this.approveLabel = String(p.approve_label || '好呀，去吧')
+      this.rejectLabel = String(p.reject_label || '先不用啦')
+      this.hasProposal = true
+    } else {
+      this.clearProposalLocal()
     }
+    this.refreshVisuals()
   },
 
-  loadCachedSprite() {
+  loadCachedPad() {
     try {
       storage.get({
         key: CACHE_KEY,
         success: (val) => {
           if (!val) return
           try {
-            const parsed = JSON.parse(val)
-            this.applySprite(parsed)
+            this.applyPadData(JSON.parse(val))
           } catch (e) {}
         },
         fail: () => {}
@@ -354,40 +410,29 @@ export default {
     } catch (e) {}
   },
 
-  saveCachedSprite(data) {
-    let serialized = ''
+  saveCachedPad(data) {
     try {
-      serialized = JSON.stringify(data)
-    } catch (e) {
-      return
-    }
-    try {
-      storage.set({ key: CACHE_KEY, value: serialized, success: () => {}, fail: () => {} })
-    } catch (e) {}
-    // 同步落盘本地 JSON，供后续 Lua 门面表盘跨层读取（SG-3B）
-    try {
-      file.writeText({ uri: BRIDGE_URI, text: serialized, success: () => {}, fail: () => {} })
+      storage.set({ key: CACHE_KEY, value: JSON.stringify(data), success: () => {}, fail: () => {} })
     } catch (e) {}
   },
 
-  fetchSprite() {
+  fetchPad(showSyncHint) {
     if (this.syncing || !API_BASE || !WRIST_TOKEN) return
     this.syncing = true
     try {
       fetch.fetch({
-        url: API_BASE + '/sprite',
+        url: API_BASE + '/pad',
         method: 'GET',
-        header: {
-          Authorization: 'Bearer ' + WRIST_TOKEN
-        },
+        header: { Authorization: 'Bearer ' + WRIST_TOKEN },
         responseType: 'text',
         success: (res) => {
           this.syncing = false
           if (res && res.code === 200 && res.data) {
             try {
               const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
-              this.applySprite(parsed)
-              this.saveCachedSprite(parsed)
+              this.applyPadData(parsed)
+              this.saveCachedPad(parsed)
+              if (showSyncHint) this.showToast('嗯，我一直在呢~')
             } catch (e) {}
           }
         },
@@ -400,186 +445,119 @@ export default {
     }
   },
 
-  sendAction(actionName, payload, actionId, retriesLeft) {
+  sendDecision(reqId, kind, targetId, decision, retriesLeft) {
     if (!API_BASE || !WRIST_TOKEN) return
-    const body = JSON.stringify({
-      action_id: actionId,
-      action: actionName,
-      client_ts: Date.now(),
-      payload: payload || {}
+    this.submitting = true
+    const payload = JSON.stringify({
+      request_id: reqId,
+      kind: kind,
+      target_id: targetId,
+      decision: decision
     })
     try {
       fetch.fetch({
-        url: API_BASE + '/action',
+        url: API_BASE + '/decide',
         method: 'POST',
         header: {
           Authorization: 'Bearer ' + WRIST_TOKEN,
           'Content-Type': 'application/json'
         },
-        data: body,
+        data: payload,
         responseType: 'text',
         success: (res) => {
+          this.submitting = false
           if (res && res.code === 200 && res.data) {
             try {
               const ack = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
-              if (ack && ack.ack_title) {
-                this.careMsg = String(ack.ack_title)
-              }
-              if (ack && typeof ack.water_count === 'number') {
-                this.waterCups = ack.water_count
-              }
-              if (actionName === 'sleep_intent' || actionName === 'stretch_done' || actionName === 'water_log') {
-                this.fetchSprite()
-              }
+              if (ack && ack.ack_line) this.showToast(String(ack.ack_line))
+              this.fetchPad(false)
             } catch (e) {}
           } else if (res && res.code >= 500 && retriesLeft > 0) {
-            setTimeout(() => {
-              this.sendAction(actionName, payload, actionId, retriesLeft - 1)
-            }, 800)
+            setTimeout(() => this.sendDecision(reqId, kind, targetId, decision, retriesLeft - 1), 800)
           }
         },
         fail: () => {
+          this.submitting = false
           if (retriesLeft > 0) {
-            setTimeout(() => {
-              this.sendAction(actionName, payload, actionId, retriesLeft - 1)
-            }, 800)
+            setTimeout(() => this.sendDecision(reqId, kind, targetId, decision, retriesLeft - 1), 800)
           }
         }
       })
-    } catch (e) {}
+    } catch (e) {
+      this.submitting = false
+    }
   },
 
-  onCycleScene() {
-    if (this.pokeTimer) {
-      clearTimeout(this.pokeTimer)
-      this.pokeTimer = null
-    }
+  onRefreshPad() {
     this.buzz()
-    this.fetchSprite()
+    this.fetchPad(true)
   },
 
   onPokeHero() {
     this.buzz()
-    this.pokeCount += 1
+    this.pokeIdx = (this.pokeIdx + 1) % POKE_CYCLE.length
+    this.refreshVisuals()
     if (this.pokeTimer) clearTimeout(this.pokeTimer)
-    if (this.pokeCount % 2 === 1) {
-      this.heroSrc = MOOD_ASSETS.poke_shy.hero
-      this.miniSrc = MOOD_ASSETS.poke_shy.mini
-      this.moodTitle = '害羞啦'
-      this.moodFace = '(*////*)'
-      this.careMsg = '别戳啦,我在呢~'
-    } else {
-      this.heroSrc = MOOD_ASSETS.poke_pout.hero
-      this.miniSrc = MOOD_ASSETS.poke_pout.mini
-      this.moodTitle = '鼓脸气气'
-      this.moodFace = '(>_<)'
-      this.careMsg = '再戳我就不提醒你啦'
-    }
     this.pokeTimer = setTimeout(() => {
-      this.applySprite(this.lastSprite || DEFAULT_SPRITE)
+      this.pokeIdx = -1
+      this.refreshVisuals()
       this.pokeTimer = null
-    }, 3000)
+    }, 2800)
   },
 
-  onOpenEat() {
+  onPokePeek() {
     this.buzz()
-    this.modalMode = 'eat'
-    this.modalImg = MOOD_ASSETS.hungry.hero
-    this.modalTitle = '饿啦? 帮你挑饭!'
-    this.modalDesc = '15元内清淡比价 · 只加购物车绝不代点付款'
-    this.modalBtn = '让啾啾去挑'
+    this.showToast('想好了告诉我一声就行~')
   },
 
-  onOpenRemind() {
+  onTapApprove() {
+    if (!this.proposal || this.submitting) return
     this.buzz()
-    this.modalMode = 'remind'
-    this.modalImg = MOOD_ASSETS.care.hero
-    if (this.reminders && this.reminders.length > 0) {
-      const top = this.reminders[0]
-      this.modalTitle = (top.at ? top.at + ' ' : '') + (top.title || '啾啾的提醒')
-      this.modalDesc = top.summary || '记得看看主会话消息哦~'
-      this.modalBtn = '知道啦'
-    } else {
-      this.modalTitle = '啾啾的提醒'
-      this.modalDesc = '暂时没有未读提醒，安心忙你的就好~'
-      this.modalBtn = '好哒'
+    const pid = String(this.proposal.proposal_id || '')
+    this.clearProposalLocal()
+    this.showToast('好呀，交给我去弄~')
+    this.sendDecision(this.makeReqId('dec'), 'proposal', pid, 'approve', 1)
+  },
+
+  onTapReject() {
+    if (!this.proposal || this.submitting) return
+    this.buzz()
+    const pid = String(this.proposal.proposal_id || '')
+    this.clearProposalLocal()
+    this.showToast('嗯嗯，那先不管啦')
+    this.sendDecision(this.makeReqId('dec'), 'proposal', pid, 'reject', 1)
+  },
+
+  onTapSlot0() {
+    if (this.quickSlots[0]) this.handleSlotTap(this.quickSlots[0])
+  },
+
+  onTapSlot1() {
+    if (this.quickSlots[1]) this.handleSlotTap(this.quickSlots[1])
+  },
+
+  handleSlotTap(slot) {
+    if (this.submitting) return
+    this.buzz()
+    if (slot.confirm !== false) {
+      this.confirmSlot = slot
+      return
     }
+    this.showToast('好哒，这就悄悄去弄~')
+    this.sendDecision(this.makeReqId('slot'), 'slot', String(slot.slot_id), 'trigger', 1)
   },
 
-  onConfirmModal() {
+  onConfirmSlot() {
+    const slot = this.confirmSlot
+    this.confirmSlot = null
+    if (!slot || this.submitting) return
     this.buzz()
-    if (this.modalMode === 'eat') {
-      const aid = this.makeActionId('eat')
-      this.careMsg = '收到,这就去挑饭'
-      this.sendAction('hungry_order', {}, aid, 1)
-    } else if (this.modalMode === 'remind') {
-      if (this.reminders && this.reminders.length > 0) {
-        const ids = this.reminders.map((r) => r.id).filter(Boolean)
-        const aid = this.makeActionId('ack')
-        this.remindCount = 0
-        this.reminders = []
-        this.careMsg = '提醒已看,真乖~'
-        this.sendAction('ack_reminders', { reminder_ids: ids }, aid, 1)
-      }
-    }
-    this.modalMode = ''
+    this.showToast('好哒，这就悄悄去弄~')
+    this.sendDecision(this.makeReqId('slot'), 'slot', String(slot.slot_id), 'trigger', 1)
   },
 
-  onCloseModal() {
-    this.modalMode = ''
-  },
-
-  onPageSwipe(e) {
-    if (this.modalMode !== '') return
-    const dir = e && e.direction ? String(e.direction) : ''
-    if (dir === 'left' && this.pageIdx === 0) {
-      this.buzz()
-      this.pageIdx = 1
-    }
-  },
-
-  onOpenPage2() {
-    if (this.modalMode !== '') return
-    this.buzz()
-    this.pageIdx = 1
-  },
-
-  onBackPage1() {
-    this.buzz()
-    this.pageIdx = 0
-  },
-
-  showP2Toast(msg) {
-    this.p2Toast = msg
-    if (this.p2ToastTimer) clearTimeout(this.p2ToastTimer)
-    this.p2ToastTimer = setTimeout(() => {
-      this.p2Toast = ''
-      this.p2ToastTimer = null
-    }, 2600)
-  },
-
-  onTapSleepIntent() {
-    this.buzz()
-    const aid = this.makeActionId('sleep')
-    this.showP2Toast('晚安啦，今晚开启免打扰~')
-    this.careMsg = '晚安呀，今晚绝不吵你'
-    this.sendAction('sleep_intent', {}, aid, 1)
-  },
-
-  onTapStretchDone() {
-    this.buzz()
-    const aid = this.makeActionId('stretch')
-    this.showP2Toast('真棒！久坐提醒暂停 90 分钟')
-    this.careMsg = '活动完真棒，喝口水呀'
-    this.sendAction('stretch_done', {}, aid, 1)
-  },
-
-  onTapWaterLog() {
-    this.buzz()
-    const aid = this.makeActionId('water')
-    this.waterCups = this.waterCups + 1
-    this.showP2Toast('今日第 ' + this.waterCups + ' 杯水已记录~')
-    this.sendAction('water_log', {}, aid, 1)
+  onCancelConfirm() {
+    this.confirmSlot = null
   },
 
   onNoop() {}
@@ -591,7 +569,7 @@ export default {
   position: relative;
   width: 432px;
   height: 514px;
-  background-color: #c4b8f6;
+  background-color: #040409;
 }
 
 .bg-layer {
@@ -602,439 +580,516 @@ export default {
   height: 514px;
 }
 
-/* 破框主立绘（严格 246x246 1:1 像素，带贴纸白边） */
-.hero-img {
+/* 顶部无框极轻状态栏 */
+.top-micro {
   position: absolute;
-  left: 144px;
-  top: 72px;
-  width: 246px;
-  height: 246px;
+  left: 48px;
+  top: 22px;
+  width: 336px;
+  height: 24px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
 }
 
-/* 前景洁白时间垫块（贴合主画框左下） */
-.time-frost {
-  position: absolute;
-  left: 10px;
-  top: 242px;
-  width: 198px;
-  height: 76px;
+.tm-batt {
+  flex-direction: row;
+  align-items: center;
 }
 
-.time-box {
+.tm-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: #6ee7b7;
+  margin-right: 6px;
+}
+
+.tm-batt-txt {
+  font-size: 14px;
+  font-weight: bold;
+  color: rgba(235, 230, 255, 0.74);
+}
+
+.tm-right {
+  font-size: 14px;
+  font-weight: bold;
+  color: rgba(214, 206, 250, 0.68);
+}
+
+/* ==========================================
+   居中时钟（随场景轻重自适应字号）
+   ========================================== */
+.clock-large {
   position: absolute;
-  left: 14px;
-  top: 242px;
-  width: 192px;
-  height: 76px;
+  left: 0px;
+  top: 52px;
+  width: 432px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.clock-mid {
+  position: absolute;
+  left: 0px;
+  top: 48px;
+  width: 432px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.clock-compact {
+  position: absolute;
+  left: 0px;
+  top: 42px;
+  width: 432px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.clock-compact-slots {
+  position: absolute;
+  left: 0px;
+  top: 40px;
+  width: 432px;
+  flex-direction: column;
+  align-items: center;
+}
+
+.clock-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.clock-hh-lg {
+  font-size: 62px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.clock-col-lg {
+  font-size: 50px;
+  color: #c0a8ff;
+  margin-left: 3px;
+  margin-right: 3px;
+  opacity: 1;
+}
+
+.clock-col-lg-dim {
+  font-size: 50px;
+  color: #c0a8ff;
+  margin-left: 3px;
+  margin-right: 3px;
+  opacity: 0.34;
+}
+
+.clock-mm-lg {
+  font-size: 62px;
+  color: #f0ebff;
+}
+
+.clock-hh-sm {
+  font-size: 42px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.clock-col-sm {
+  font-size: 34px;
+  color: #c0a8ff;
+  margin-left: 2px;
+  margin-right: 2px;
+  opacity: 1;
+}
+
+.clock-col-sm-dim {
+  font-size: 34px;
+  color: #c0a8ff;
+  margin-left: 2px;
+  margin-right: 2px;
+  opacity: 0.34;
+}
+
+.clock-mm-sm {
+  font-size: 42px;
+  color: #f0ebff;
+}
+
+/* ==========================================
+   超大主角立绘（柔和呼吸浮空）
+   ========================================== */
+@keyframes floatSoft {
+  0% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+  100% {
+    transform: translateY(0px);
+  }
+}
+
+.hero-quiet-free {
+  position: absolute;
+  left: 50px;
+  top: 146px;
+  width: 332px;
+  height: 332px;
+  animation-name: floatSoft;
+  animation-duration: 3800ms;
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+
+.hero-quiet-slots {
+  position: absolute;
+  left: 66px;
+  top: 126px;
+  width: 300px;
+  height: 300px;
+  animation-name: floatSoft;
+  animation-duration: 3800ms;
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+
+.hero-expr-free {
+  position: absolute;
+  left: 66px;
+  top: 100px;
+  width: 300px;
+  height: 300px;
+  animation-name: floatSoft;
+  animation-duration: 3800ms;
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+
+.hero-expr-slots {
+  position: absolute;
+  left: 78px;
+  top: 96px;
+  width: 276px;
+  height: 276px;
+  animation-name: floatSoft;
+  animation-duration: 3800ms;
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+
+.prop-hero {
+  position: absolute;
+  left: 74px;
+  top: 30px;
+  width: 284px;
+  height: 284px;
+  animation-name: floatSoft;
+  animation-duration: 3800ms;
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+
+/* ==========================================
+   底部丝滑渐隐暗幕（1:1 原尺寸 432x260，零裁切零接缝，绝不压暗笑脸）
+   ========================================== */
+.scrim-prop {
+  position: absolute;
+  left: 0px;
+  top: 254px;
+  width: 432px;
+  height: 260px;
+}
+
+.scrim-expr-free {
+  position: absolute;
+  left: 0px;
+  top: 254px;
+  width: 432px;
+  height: 260px;
+}
+
+.scrim-expr-slots {
+  position: absolute;
+  left: 0px;
+  top: 254px;
+  width: 432px;
+  height: 260px;
+}
+
+.scrim-slots {
+  position: absolute;
+  left: 0px;
+  top: 364px;
+  width: 432px;
+  height: 150px;
+}
+
+/* ==========================================
+   零对话框自然说话文字区
+   ========================================== */
+.voice-box-free {
+  position: absolute;
+  left: 34px;
+  top: 356px;
+  width: 364px;
+  height: 112px;
+  flex-direction: column;
   justify-content: center;
   align-items: center;
 }
 
-.time-text {
-  font-size: 52px;
+.voice-txt-free {
+  width: 364px;
+  font-size: 20px;
   font-weight: bold;
-  color: #180e36;
+  line-height: 30px;
+  color: #ffffff;
+  text-align: center;
+  lines: 3;
+  text-overflow: ellipsis;
 }
 
-/* 顶部左侧电量 + 轻关心卡片 */
-.top-card-hit {
+.voice-box-slots {
   position: absolute;
-  left: 46px;
-  top: 14px;
-  width: 180px;
-  height: 64px;
-  padding-left: 14px;
-  padding-right: 10px;
+  left: 34px;
+  top: 318px;
+  width: 364px;
+  height: 82px;
   flex-direction: column;
   justify-content: center;
+  align-items: center;
 }
 
-.top-batt {
+.voice-txt-slots {
+  width: 364px;
+  font-size: 19px;
+  font-weight: bold;
+  line-height: 27px;
+  color: #ffffff;
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+/* 提议态自然说话区（零卡片盒、零进度条、零免责声明） */
+.prop-voice {
+  position: absolute;
+  left: 34px;
+  top: 266px;
+  width: 364px;
+  height: 132px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.prop-title {
+  width: 364px;
+  font-size: 23px;
+  font-weight: bold;
+  line-height: 32px;
+  color: #ffffff;
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
+}
+
+.prop-summary {
+  width: 352px;
+  margin-top: 8px;
   font-size: 16px;
-  font-weight: bold;
-  color: #180e36;
+  line-height: 24px;
+  color: rgba(232, 226, 255, 0.86);
+  text-align: center;
+  lines: 2;
+  text-overflow: ellipsis;
 }
 
-.top-care {
-  margin-top: 3px;
-  font-size: 14px;
+/* 底部极轻动态槽（去圆点、扁平结构防 Vela 动态切槽丢层） */
+.slots-bar-single {
+  position: absolute;
+  left: 36px;
+  top: 414px;
+  width: 360px;
+  height: 46px;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+}
+
+.slots-bar-dual {
+  position: absolute;
+  left: 36px;
+  top: 414px;
+  width: 360px;
+  height: 46px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.slot-single-btn {
+  width: 228px;
+  height: 46px;
+  border-radius: 23px;
+  background-color: rgba(255, 255, 255, 0.09);
+  border-width: 1px;
+  border-color: rgba(224, 214, 255, 0.16);
+  justify-content: center;
+  align-items: center;
+}
+
+.slot-single-btn:active {
+  background-color: rgba(167, 139, 250, 0.28);
+}
+
+.slot-dual-btn {
+  width: 172px;
+  height: 46px;
+  border-radius: 23px;
+  background-color: rgba(255, 255, 255, 0.09);
+  border-width: 1px;
+  border-color: rgba(224, 214, 255, 0.16);
+  justify-content: center;
+  align-items: center;
+}
+
+.slot-dual-btn:active {
+  background-color: rgba(167, 139, 250, 0.28);
+}
+
+.slot-btn-txt {
+  font-size: 18px;
   font-weight: bold;
-  color: #544094;
+  color: #f5f2ff;
   lines: 1;
   text-overflow: ellipsis;
 }
 
-/* 右上圆形破框徽章 */
-.badge-ring {
+/* 底部轻盈双回应（提议态 & 确认层共用） */
+.reply-row {
   position: absolute;
-  left: 294px;
-  top: 8px;
-  width: 102px;
-  height: 80px;
-}
-
-.badge-avatar {
-  position: absolute;
-  left: 317px;
-  top: 20px;
-  width: 56px;
-  height: 56px;
-  border-radius: 28px;
-}
-
-/* 左下：心情 + 日期秒表卡片 */
-.mood-hit {
-  position: absolute;
-  left: 42px;
-  top: 340px;
-  width: 102px;
-  height: 78px;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.mood-label {
-  font-size: 12px;
-  font-weight: bold;
-  color: #6b58a8;
-}
-
-.mood-val {
-  margin-top: 2px;
-  font-size: 20px;
-  font-weight: bold;
-  color: #180e36;
-}
-
-.mood-face {
-  margin-top: 2px;
-  font-size: 15px;
-  font-weight: bold;
-  color: #5a44a2;
-}
-
-.mood-mini {
-  position: absolute;
-  left: 138px;
-  top: 344px;
-  width: 64px;
-  height: 64px;
-}
-
-.date-hit {
-  position: absolute;
-  left: 42px;
-  top: 428px;
-  width: 156px;
-  height: 58px;
+  left: 32px;
+  top: 410px;
+  width: 368px;
+  height: 54px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
 }
 
-.date-left {
-  flex-direction: column;
-}
-
-.date-week {
-  font-size: 15px;
-  font-weight: bold;
-  color: #180e36;
-}
-
-.date-md {
-  margin-top: 3px;
-  font-size: 13px;
-  font-weight: bold;
-  color: #5b4899;
-}
-
-.sec-val {
-  font-size: 22px;
-  font-weight: bold;
-  color: #46328a;
-}
-
-/* 右中 2x2 身体数据（Flex 行内垂直居中，彻底消除图标文字错位） */
-.health-grid {
-  position: absolute;
-  left: 222px;
-  top: 330px;
-  width: 180px;
-  height: 70px;
-  padding-left: 14px;
-  padding-right: 10px;
-  padding-top: 6px;
-  padding-bottom: 6px;
-  flex-direction: column;
-  justify-content: space-around;
-}
-
-.health-row {
-  width: 156px;
-  height: 26px;
-  flex-direction: row;
-  align-items: center;
-}
-
-.health-cell {
-  width: 78px;
-  height: 26px;
-  flex-direction: row;
-  align-items: center;
-}
-
-.h-ic {
-  width: 18px;
-  height: 18px;
-  margin-right: 6px;
-}
-
-.metric-val {
-  font-size: 17px;
-  font-weight: bold;
-  color: #180e36;
-}
-
-/* 右下双快捷按钮 */
-.tile-hit {
-  position: absolute;
-  top: 417px;
-  width: 72px;
-  height: 68px;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-  padding-bottom: 7px;
-}
-
-.tile-eat { left: 234px; }
-.tile-rem { left: 318px; }
-
-.tile-label {
-  font-size: 14px;
-  font-weight: bold;
-  color: #ffffff;
-}
-
-.rem-badge {
-  position: absolute;
-  left: 374px;
-  top: 411px;
-  width: 22px;
-  height: 22px;
-  border-radius: 11px;
-  background-color: #f03c62;
-  border-width: 2px;
-  border-color: #ffffff;
+.reply-no {
+  width: 152px;
+  height: 54px;
+  border-radius: 27px;
+  background-color: rgba(255, 255, 255, 0.07);
   justify-content: center;
   align-items: center;
 }
 
-.rem-badge-txt {
-  font-size: 12px;
+.reply-no:active {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.reply-no-txt {
+  font-size: 18px;
+  font-weight: bold;
+  color: rgba(220, 214, 246, 0.82);
+}
+
+.reply-yes-wrap {
+  position: relative;
+  width: 202px;
+  height: 54px;
+  justify-content: center;
+  align-items: center;
+}
+
+.reply-yes-wrap:active {
+  opacity: 0.82;
+}
+
+.reply-yes-bg {
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  width: 202px;
+  height: 54px;
+}
+
+.reply-yes-txt {
+  font-size: 19px;
   font-weight: bold;
   color: #ffffff;
 }
 
-/* 屏内轻弹层 */
-.overlay-mask {
+/* 零弹窗盒轻声确认层 */
+.confirm-veil {
   position: absolute;
   left: 0px;
   top: 0px;
   width: 432px;
   height: 514px;
-  background-color: rgba(24, 14, 54, 0.56);
-  justify-content: center;
-  align-items: center;
+  background-color: rgba(4, 4, 12, 0.88);
 }
 
-.overlay-card {
-  width: 348px;
-  padding: 20px;
-  border-radius: 28px;
-  background-color: #fcf9ff;
-  border-width: 2px;
-  border-color: #b6a4e8;
+.confirm-hero {
+  position: absolute;
+  left: 94px;
+  top: 42px;
+  width: 244px;
+  height: 244px;
+}
+
+.confirm-voice {
+  position: absolute;
+  left: 34px;
+  top: 292px;
+  width: 364px;
   flex-direction: column;
   align-items: center;
 }
 
-.ov-img { width: 108px; height: 108px; }
-
-.ov-title {
-  margin-top: 8px;
+.confirm-q {
+  width: 364px;
   font-size: 22px;
   font-weight: bold;
-  color: #180e36;
-}
-
-.ov-desc {
-  margin-top: 8px;
-  font-size: 15px;
-  line-height: 22px;
-  color: #4c3b7a;
+  line-height: 31px;
+  color: #ffffff;
   text-align: center;
 }
 
-.ov-btn {
-  margin-top: 16px;
-  width: 184px;
-  height: 46px;
-  border-radius: 23px;
-  background-color: #6f5ce0;
-  justify-content: center;
-  align-items: center;
+.confirm-sub {
+  margin-top: 8px;
+  font-size: 15px;
+  color: rgba(218, 210, 248, 0.78);
+  text-align: center;
 }
 
-.ov-btn-txt {
-  font-size: 18px;
-  font-weight: bold;
-  color: #ffffff;
-}
-
-/* 底部极简翻页小点 */
-.pager-hit {
+/* 0ms 轻语反馈 */
+.toast-bar {
   position: absolute;
-  left: 166px;
-  top: 492px;
-  width: 100px;
-  height: 22px;
-  flex-direction: row;
-  justify-content: center;
-  align-items: center;
-}
-
-.dot-active {
-  width: 18px;
-  height: 6px;
-  border-radius: 3px;
-  background-color: #ffffff;
-  margin-left: 4px;
-  margin-right: 4px;
-}
-
-.dot-idle {
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-  background-color: rgba(255, 255, 255, 0.48);
-  margin-left: 4px;
-  margin-right: 4px;
-}
-
-/* 第 2 屏：深星夜瓷白轻状态卡（432x514 满屏安全 R 角内收） */
-.page2-layer {
-  position: absolute;
-  left: 0px;
-  top: 0px;
-  width: 432px;
-  height: 514px;
-  background-color: #17133a;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 26px;
-  padding-left: 28px;
-  padding-right: 28px;
-}
-
-.p2-header {
-  width: 376px;
-  height: 46px;
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.p2-back-btn {
-  width: 96px;
-  height: 38px;
-  border-radius: 19px;
-  background-color: #2f2868;
-  border-width: 1px;
-  border-color: #8f7de0;
-  justify-content: center;
-  align-items: center;
-}
-
-.p2-back-txt {
-  font-size: 16px;
-  font-weight: bold;
-  color: #ffffff;
-}
-
-.p2-title {
-  font-size: 22px;
-  font-weight: bold;
-  color: #ffffff;
-}
-
-.p2-dots {
-  width: 56px;
-  height: 20px;
-  flex-direction: row;
-  justify-content: flex-end;
-  align-items: center;
-}
-
-.p2-list {
-  margin-top: 18px;
-  width: 376px;
-  flex-direction: column;
-}
-
-.p2-card {
-  width: 376px;
-  height: 106px;
-  margin-bottom: 16px;
+  left: 66px;
+  top: 224px;
+  width: 300px;
+  padding-top: 12px;
+  padding-bottom: 12px;
   padding-left: 18px;
   padding-right: 18px;
-  border-radius: 26px;
-  background-color: #fcf9ff;
-  border-width: 2px;
-  border-color: #b6a4e8;
-  flex-direction: row;
-  align-items: center;
-}
-
-.p2-avatar {
-  width: 68px;
-  height: 68px;
-  margin-right: 16px;
-}
-
-.p2-meta {
-  flex-direction: column;
-  justify-content: center;
-}
-
-.p2-card-title {
-  font-size: 22px;
-  font-weight: bold;
-  color: #180e36;
-}
-
-.p2-card-sub {
-  margin-top: 6px;
-  font-size: 15px;
-  color: #5a488c;
-}
-
-.p2-toast {
-  position: absolute;
-  left: 36px;
-  top: 454px;
-  width: 360px;
-  height: 38px;
-  border-radius: 19px;
-  background-color: #6f5ce0;
+  border-radius: 24px;
+  background-color: rgba(16, 14, 34, 0.92);
+  border-width: 1px;
+  border-color: rgba(204, 188, 255, 0.34);
   justify-content: center;
   align-items: center;
 }
 
-.p2-toast-txt {
-  font-size: 15px;
+.toast-txt {
+  font-size: 17px;
   font-weight: bold;
   color: #ffffff;
+  text-align: center;
 }
 </style>
