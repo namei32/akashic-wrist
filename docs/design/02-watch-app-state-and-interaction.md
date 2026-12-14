@@ -1,5 +1,7 @@
 # 02 · 手表快应用状态机、离线兜底与交互施工图
 
+> **状态说明（已退役归档）**：本文档描述的一期固定「饿了/提醒」快捷键、提醒弹层与 4 情境状态机已随 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 退役；现行「一屏通用拍板器」交互规格见 [08 一屏通用拍板器与时间线自学习规格](08-minimal-decision-pad-and-autonomous-learning-spec.md)。
+
 - 对应决策：[0001 双层形态](../decisions/0001-dual-layer-watchface-and-quickapp.md)、[0003 轻关心与快捷键边界](../decisions/0003-light-care-and-shortcut-boundaries.md)
 - 关联条款：OBJ-001～OBJ-004、INT-001～INT-003、LNK-001
 

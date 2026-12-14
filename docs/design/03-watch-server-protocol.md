@@ -1,5 +1,7 @@
 # 03 · 手表与服务端窄端点通信协议
 
+> **演进说明**：本文保留 `:2237` Tailnet IPv4 + `wrist.sock` (`0600`) + `Bearer <wrist_token>` 窄端点拓扑；原 `GET /sprite` 与 `POST /action` 业务协议已随 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 升级为中立的 `GET /pad` + `POST /decide`（`schema_version: 2`），详见 [08 一屏通用拍板器与时间线自学习规格](08-minimal-decision-pad-and-autonomous-learning-spec.md)。
+
 - 对应决策：[0004 网络与插件契约](../decisions/0004-network-topology-and-plugin-contracts.md)
 - 关联条款：INT-001、INT-003、LNK-001、SEC-001、SEC-002
 

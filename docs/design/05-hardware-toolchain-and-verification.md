@@ -1,5 +1,7 @@
 # 05 · 硬件实测基线、工具链铁律与验证计划
 
+> **演进说明**：本文保留 REDMI Watch 6 工具链铁律（`aiot-toolkit@1.1.4`、`debug: false`、AstroBox 防掉 Bond 红线）、Tailnet IPv4 `:2237` 与 `SG-2` 小米健康云实测基线；随 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 退役 Lua 表盘并将快应用瘦身为一屏通用拍板器后，现行端到端验收矩阵见 [08 一屏通用拍板器与时间线自学习规格](08-minimal-decision-pad-and-autonomous-learning-spec.md)。
+
 - 对应决策：[0001 双层形态](../decisions/0001-dual-layer-watchface-and-quickapp.md)、[0002 统一角色与视觉规范](../decisions/0002-unified-character-and-glass-ui.md)、[0004 网络与插件契约](../decisions/0004-network-topology-and-plugin-contracts.md)
 - 关联条款：WBK-003、TST-001～TST-003
 

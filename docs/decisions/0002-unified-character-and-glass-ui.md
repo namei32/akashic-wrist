@@ -4,7 +4,7 @@
 - 日期：2026-12-08
 - 关联条款：VIS-001、VIS-002、VIS-003、VIS-004
 - supersedes：无
-- superseded by：无
+- superseded by：[0005](0005-minimal-decision-pad-and-autonomous-learning.md)（拟议部分取代：保留 432×514 星夜瓷白与统一角色立绘，裁剪 2×2 健康卡与固定双键）
 
 ## 背景
 

@@ -8,11 +8,11 @@
 └────────────┬─────────────┘
              ▼
 ┌──────────────────────────┐
-│ 2. 核对真实代码与实测基线 │  不凭印象假设硬件或插件契约
+│ 2. 核对真实代码与线上基线 │  先查线上 plugin-src 与实测硬件基线
 └────────────┬─────────────┘
              ▼
 ┌──────────────────────────┐
-│ 3. 隔离修改 + 真实行为验收│  先静态/模拟器，再 REDMI Watch 6 真机
+│ 3. 隔离修改 + 真机行为验收│  先模拟器/隔离插件，再 Watch 6+手机真机
 └────────────┬─────────────┘
              ▼
 ┌──────────────────────────┐
@@ -22,35 +22,38 @@
 
 ## 1. 动手前先对齐边界
 
-1. 按 [INDEX.md](INDEX.md) 读完受影响的需求条款（`projectneed.md`）、有效决策（`decisions/`）与现行施工图（`design/`）。
+1. 按 [INDEX.md](INDEX.md) 读完受影响的需求条款（`projectneed.md`）、有效决策（`decisions/`）与现行施工图（`design/08-minimal-decision-pad-and-autonomous-learning-spec.md` 等）。
 2. 涉及持久状态、网络接口、跨插件契约或手表硬件交互时，在修改前明确四件事：
-   - **改变什么**（目标文件、接口或视觉状态）
-   - **保持什么**（受保护数据、已有实测基线、原生手表体验）
+   - **改变什么**（目标插件、规则或端侧视图）
+   - **保持什么**（受保护数据、已实测基线、手表与手机原生体验）
    - **依据哪条条款/决策**（引用条款 ID 与 `decisions/NNNN`）
    - **如何独立验证**（具体命令、接口请求或真机步骤）
-3. 若发现目标实现需要改变已有 `accepted` 决策或放宽 `SEC-*` / `OBJ-*` 边界，先向维护者提出方案与代价，获准后再新建勘误决策，不以代码反改规格。
+3. 若发现目标实现需要改变已有 `accepted` 决策或放宽 `SEC-*` / `OBJ-*` / `LRN-*` / `NTF-*` 边界，先向维护者提出方案与代价，获准后再新建勘误决策，不以代码反改规格。
 
-## 2. 仓库与分支分工
+## 2. 仓库与插件基线分工
 
-- **手腕主仓库**：`/home/namei/akashic-wrist` —— 承载单一文档真源 `docs/`、Vela 快应用 `watch-app/`、原生门面表盘资源与探针 `spikes/`。
-- **Akashic 插件工作树**：`/home/namei/akashic-worktrees/wrist-plugins`（分支 `codex/wrist-plugins`）—— 承载 `mi_health` 与 `wrist` 插件代码，与正式运行实例隔离。
-- **提交规范**：遵循中文提交说明，标题格式为 `类型（范围）：具体动作`（如 `文档（架构）：清零重写决策账本与施工图`、`新增（watch-app）：实现优香风玻璃主屏布局`）；正文按需交代实测验证操作与结果。
+- **手腕主仓库**：`/home/namei/akashic-wrist` —— 承载单一文档真源 `docs/`、Vela 一屏拍板器快应用 `watch-app/`、宿主 `ntfy` 脚本 `scripts/` 与探针 `spikes/`；`watchface/` 与 `watchface-probe/` 为拟议随 [0005](decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 退役归档的一期表盘工程。
+- **服务端插件真实演进基线（重要）**：正式实例当前热装运行 `/home/namei/.akashic/workspace/plugin-src/wrist`（`v0.4.2`，commit `1efa827`）与 `/home/namei/.akashic/workspace/plugin-src/mi_health`（`v0.1.5`，commit `f9d2c47`）。后续基于 [08 一屏通用拍板器与时间线自学习规格](design/08-minimal-decision-pad-and-autonomous-learning-spec.md) 演进 `wrist` / `mi_health` 时，必须以线上 `plugin-src` 提交为真实起点，**严禁**以实验工作树 `/home/namei/akashic-worktrees/wrist-plugins` 的 `v0.5.0` 未提交草稿直接覆盖。
+- **手机端 `akashic-android-shell`**：按 [0005](decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 保持零代码改动，不自动清理手机通知栏，通过既有的 `phone-use` 规则与 UID 2000 后台 `VirtualDisplay` 协作。
+- **提交规范**：遵循中文提交说明，标题格式为 `类型（范围）：具体动作`（如 `文档（规格）：确立一屏通用拍板器与时间线自学习架构`、`新增（watch-app）：瘦身为一屏通用拍板器 v0.5.0`）；正文按需交代实测验证操作与结果。
 
-## 3. 端侧构建与真机联调铁律
+## 3. 端侧构建、内网双通道与真机联调铁律
 
-执行 Vela 快应用开发或探针测试时，强制遵守以下已踩坑铁律（详见 [05 硬件与验证](design/05-hardware-toolchain-and-verification.md)）：
+执行 Vela 快应用开发或端云联调时，强制遵守以下已实测铁律（详见 [05 硬件与验证](design/05-hardware-toolchain-and-verification.md) 与 [08 一屏通用拍板器与时间线自学习规格](design/08-minimal-decision-pad-and-autonomous-learning-spec.md)）：
 
-1. **工具链锁定**：必须使用 `aiot-toolkit@1.1.4` 且 `manifest.json` 中 `debug: false`（`aiot-toolkit@2.0.5` 默认 `component: true` 会导致 Vela 5.0 渲染线程卡死无画面）。
-2. **网络访问方式**：手表经手机蓝牙 TUN 联网时，禁止使用 `*.ts.net` 域名（公网 DNS 返回 `NXDOMAIN`）；统一使用 Tailnet IPv4 + `tailscale serve --tcp=2237`（`tailnet only`）。
-3. **侧载后释放蓝牙通道**：通过 AstroBox 侧载 `.rpk` 完成后，必须彻底退出 AstroBox 后台进程，待手机「小米运动健康」恢复蓝牙连接后，手表联网测试才会生效（否则报 `errorCode: 2011`）。
-4. **凭据隔离**：任何包含 `wrist_token`、签名证书或账号 `passToken` 的文件不得离开 `.gitignore` 覆盖范围（`SEC-002`）。
+1. **工具链锁定（`TST-003`）**：编译 `.rpk` 必须使用 `aiot-toolkit@1.1.4` 且 `manifest.json` 中 `debug: false`（`aiot-toolkit@2.0.5` 默认 `component: true` 会导致 Vela 5.0 渲染线程卡死无画面）。
+2. **双通道内网访问**：
+   - `:2237`（快应用 `/pad` 与 `/decide`）：手表经手机蓝牙 TUN 联网时，禁止使用 `*.ts.net` 域名（公网 DNS 返回 `NXDOMAIN`），统一使用 Tailnet IPv4（如 `http://100.98.48.39:2237`）+ `tailscale serve --tcp=2237`（`tailnet only`）。
+   - `:2238`（原生通知唤醒）：WSL `ntfy`（`127.0.0.1:12238` + `runtime/ntfy.sock` `0600`）+ 手机 `ntfy` 客户端切至 **WebSockets** 模式 + 小米运动健康单 App 白名单（仅勾 `io.heckel.ntfy`）。
+3. **侧载后立即释放蓝牙通道**：先在本地 `Vela_Miwear5` 模拟器完成视觉与二态定稿，再一次性经 AstroBox 侧载 `.rpk`；装完必须彻底停止 AstroBox 后台进程并确认手机「小米运动健康」恢复蓝牙连接，手表联网与体征同步才会恢复正常（切忌高频反复抢占导致掉配对 Bond）。
+4. **凭据与安全红线（`SEC-002` / `SEC-003`）**：任何包含 `wrist_token`、`local_secret.js`、签名证书、`ntfy_config.json` 或 `mi_health_cred.json` 的文件不得离开 `.gitignore` 覆盖范围或 `0600` 私有目录；严禁对正式容器 `akashic-core` 执行重启或停止。
 
 ## 4. 验证与文档回填
 
 - 按 `TST-001`～`TST-003` 执行最小可证伪验证：
-  - 纯文档变更：校验所有内部 Markdown 相对链接无断链，核对术语与条款 ID 一致。
-  - 前端视觉/切图变更：先在浏览器预览对照视觉锚点，再打包进 Vela 模拟器与真机实拍确认无裁切、无缺字、无卡顿。
-  - 协议与插件变更：用隔离状态验证 `GET /healthz`、`GET /sprite`（含超时与降级回退）、`POST /action`（含重复 `action_id` 幂等性与越权 401 拒绝）。
+  - 纯文档变更：校验所有内部 Markdown 相对链接无断链，核对术语、持久化生命周期表与条款 ID 一致。
+  - 前端视觉/拍板器变更：先在浏览器或 `Vela_Miwear5` 模拟器确认无裁切、无业务硬编码、过期提议自动收起，再一次性推真机核对。
+  - 协议与端云联调：按 [08 规格 · 端到端验收矩阵](design/08-minimal-decision-pad-and-autonomous-learning-spec.md#8-端到端验收矩阵tst-001) 验证手机亮屏避让、锁屏震表、强凭证穿透、拍板确认唤醒锁屏手机后台 `VirtualDisplay` 执行、`wrist.feedback` 写回时间线、手机通知栏不自动清理与 60 分钟久坐补震。
 - 实测结论回填：
-  - 完成某个 Spike Gate 或里程碑后，将实测数值与日期回填到 [05 硬件与验证](design/05-hardware-toolchain-and-verification.md) 与对应 `decisions/` 记录，并更新决策状态。
+  - 拿到新实测数据或完成阶段切换后，及时回填对应 `design/` 文档与 [0005](decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 状态；
   - 已完成的项目级事项立即从 [NOW.md](NOW.md) 删除，不保留流水账。

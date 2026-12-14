@@ -4,7 +4,7 @@
 - 日期：2026-12-08
 - 关联条款：OBJ-002、OBJ-004、INT-001、INT-002、INT-003、LNK-003
 - supersedes：无
-- superseded by：无
+- superseded by：[0005](0005-minimal-decision-pad-and-autonomous-learning.md)（拟议取代：以零业务硬编码一屏通用拍板器取代固定“饿了/提醒”双键与提醒列表）
 
 ## 背景
 

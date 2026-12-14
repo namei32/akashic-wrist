@@ -1,5 +1,7 @@
 # 06 · Akashic 主动陪伴与手表双向联动设计
 
+> **演进说明**：本文保留 `mi_health` 姿态/睡眠边沿防重规则；其中 Lua 表盘、第 2 屏打卡与 `wrist_sprite_set` 门面切换已随 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 退役，现行零硬编码时间线自学习、手机亮屏避让与拍板驱动手机虚拟屏规格见 [08 一屏通用拍板器与时间线自学习规格](08-minimal-decision-pad-and-autonomous-learning-spec.md)。
+
 - 对应决策：[0003 轻关心与快捷键边界](../decisions/0003-light-care-and-shortcut-boundaries.md)、[0004 网络与插件契约](../decisions/0004-network-topology-and-plugin-contracts.md)
 - 关联条款：OBJ-002、OBJ-004、HLT-001、HLT-002、LNK-001～LNK-003、SEC-001、TST-001
 - 作用范围：Akashic `watch@release` 值班规则、`scheduler@release` 日常提醒、`mi_health@local` 边沿状态机、`wrist@local` 投影与回执、以及 REDMI Watch 6 端侧最终收口

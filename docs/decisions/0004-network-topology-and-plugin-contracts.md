@@ -4,7 +4,7 @@
 - 日期：2026-12-08
 - 关联条款：HLT-001、HLT-002、LNK-001、LNK-002、SEC-001、SEC-002、SEC-003、TST-001～TST-003
 - supersedes：无
-- superseded by：无
+- superseded by：[0005](0005-minimal-decision-pad-and-autonomous-learning.md)（拟议部分取代：保留 :2237 Tailnet 窄端点与 mi_health 公开契约，升级为中立的 /pad + /decide 协议）
 
 ## 背景
 

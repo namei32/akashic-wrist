@@ -1,5 +1,7 @@
 # 01 · 视觉与切图规范（432×514 星夜瓷白高对比优香风定稿）
 
+> **演进说明**：本文档中 `432×514` 满屏、星夜瓷白卡片与统一角色贴纸白边规范继续沿用；原 2×2 健康状态卡与固定双业务按钮已随 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 裁剪，现行「一屏通用拍板器」布局见 [08 一屏通用拍板器与时间线自学习规格](08-minimal-decision-pad-and-autonomous-learning-spec.md)。
+
 - 对应决策：[0002 统一角色与视觉规范](../decisions/0002-unified-character-and-glass-ui.md)
 - 关联条款：VIS-001～VIS-004、INT-002
 - 参考原型归档：`watch-app/design-ref/yuuka-style-v1.html`（初代骨架参考）

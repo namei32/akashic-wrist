@@ -1,5 +1,7 @@
 # 07 · 三层协同与 WSL 内网 ntfy 原生通知桥设计
 
+> **演进说明**：本文验证的内网 `ntfy`（`:2238` WebSockets + 小米运动健康单 App 白名单）继续承担下行唤醒与强凭证震表；随 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 退役 Layer 1 Lua 表盘并将 Layer 2 收敛为「一屏通用拍板器」，现行双通道完整规格见 [08 一屏通用拍板器与时间线自学习规格](08-minimal-decision-pad-and-autonomous-learning-spec.md)。
+
 - 对应需求：`OBJ-001`～`OBJ-004`、`INT-001`～`INT-003`、`LNK-001`～`LNK-003`、`SEC-001`～`SEC-003`、`TST-001`
 - 对应决策：[0001 双层形态](../decisions/0001-dual-layer-watchface-and-quickapp.md)、[0003 轻关心与快捷键边界](../decisions/0003-light-care-and-shortcut-boundaries.md)、[0004 网络与插件契约](../decisions/0004-network-topology-and-plugin-contracts.md)
 - 关联施工图：[04 Akashic 插件联动](04-akashic-plugin-integration.md)、[05 硬件与验证](05-hardware-toolchain-and-verification.md)、[06 主动陪伴与双向联动](06-akashic-companion-linkage.md)

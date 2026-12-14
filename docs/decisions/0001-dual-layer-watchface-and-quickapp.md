@@ -4,7 +4,7 @@
 - 日期：2026-12-08
 - 关联条款：OBJ-001、OBJ-003、VIS-001、INT-001
 - supersedes：无
-- superseded by：无
+- superseded by：[0005](0005-minimal-decision-pad-and-autonomous-learning.md)（拟议部分取代：退役 Lua 表盘，保留一屏极简快应用并与原生通知协同）
 
 ## 背景
 

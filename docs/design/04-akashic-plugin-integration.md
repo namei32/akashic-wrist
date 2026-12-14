@@ -1,5 +1,7 @@
 # 04 · Akashic 服务端插件架构与持久化设计
 
+> **演进说明**：本文中的 `wrist_sprite_set` 与写死外卖的 `hungry_order` 触发链已随 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 退役；现行权威服务端插件规格（中立 `wrist_notify` / `wrist_propose` / `wrist_slots_set` + 五道通知闸门 + `mi_health v0.2.0`）请以 [08 一屏通用拍板器与时间线自学习规格](08-minimal-decision-pad-and-autonomous-learning-spec.md) 为准。`mi_health` 公开契约与 `SG-2` 基线继续有效。
+
 - 对应决策：[0004 网络与插件契约](../decisions/0004-network-topology-and-plugin-contracts.md)
 - 关联条款：HLT-001、HLT-002、LNK-001～LNK-003、SEC-001～SEC-003
 - 目标工作树：`/home/namei/akashic-worktrees/wrist-plugins`（分支 `codex/wrist-plugins`）
