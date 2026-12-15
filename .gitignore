@@ -27,6 +27,7 @@ build/
 __pycache__/
 *.pyc
 .venv/
+.tts-venv/
 watch-app/sign/
 watch-app/src/common/local_secret.js
 .emu-tools/
