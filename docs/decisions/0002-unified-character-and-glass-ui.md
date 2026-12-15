@@ -4,7 +4,7 @@
 - 日期：2026-12-08
 - 关联条款：VIS-001、VIS-002、VIS-003、VIS-004
 - supersedes：无
-- superseded by：[0005](0005-minimal-decision-pad-and-autonomous-learning.md)（拟议部分取代：保留 432×514 星夜瓷白与统一角色立绘，裁剪 2×2 健康卡与固定双键）
+- superseded by：[0005](0005-minimal-decision-pad-and-autonomous-learning.md)、[0006](0006-cyber-symbiote-four-screen-living-world.md)（拟议部分取代：保留 432×514 深星夜高对比与 `memes-bili-gemini64` 统一角色体系，裁剪 2×2 健康卡与固定双键并升级为无框满屏大立绘与 4 屏共生视界）
 
 ## 背景
 

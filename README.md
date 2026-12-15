@@ -1,8 +1,8 @@
-# Akashic Wrist — REDMI Watch 6 无骚扰唤醒与一屏拍板终端
+# Akashic Wrist — REDMI Watch 6 无骚扰拍板与 3 屏赛博共生体终端
 
 **多端生态仓库**：[Core (`akashic`)](https://github.com/namei32/akashic) · [Plugins (`akashic-plugins`)](https://github.com/namei32/akashic-plugins) · [Android (`akashic-android-shell`)](https://github.com/namei32/akashic-android-shell) · **Watch (`akashic-wrist`)**
 
-**Akashic Wrist** 是 [Akashic 个人 AI 系统](https://github.com/namei32/akashic) 在 **REDMI Watch 6（Xiaomi Vela OS 5.0）** 上的极简穿戴协同终端。它不试图把手表改造成臃肿的“小号聊天手机”，而是把手表精准定位为个人 AI 的**「高价值防骚扰提醒入口 + 3 秒一屏拍板器」**：平时完全不抢你的原生表盘，你正玩手机时也不乱震手腕；当你锁屏放下手机，AI 准备好一件事轻震问你，**抬腕点一下「好呀去办」，兜里的锁屏手机就会在后台虚拟屏安静办完**。
+**Akashic Wrist** 是 [Akashic 个人 AI 系统](https://github.com/namei32/akashic) 在 **REDMI Watch 6（Xiaomi Vela OS 5.0）** 上的穿戴协同与活体陪伴终端。它坚持零打字、零外放、不抢原生表盘：当你锁屏放下手机，AI 准备好一件事轻震问你，**抬腕 3 秒点一下「好呀去办」，兜里的锁屏手机就会在后台虚拟屏安静办完**；平时没有提议时，手表化作连接现实生活与 `watch` 大脑的 **3 屏赛博共生体**——第 1 屏陪你戴耳机同步滚歌词、写笔记掉星砂、雪天怕冷抱臂、久坐起雾甩腕放烟花；第 2 屏由小啾啾带着真实生活观察静默问你小好奇，你随手点一下**「不是 / 不清楚 / 是的」**帮她印证记忆；第 3 屏次日就能在「她眼中的你」手账里看到新沉淀的默契。
 
 ---
 
@@ -83,12 +83,13 @@ flowchart TB
 
 ```text
 akashic-wrist/
-├── watch-app/          # REDMI Watch 6 一屏通用拍板器快应用 (v0.5.0)
+├── watch-app/          # REDMI Watch 6 拍板优先 + 3 屏赛博共生体快应用 (v0.16.0)
 │   ├── src/            # manifest.json (debug: false) 与零业务硬编码 index.ux
-│   └── scripts/        # bake_assets.py 资产烘焙、emu_test_and_shot.js 模拟器截屏、ship_rpk.sh 一键打包
-├── scripts/            # WSL 内网 ntfy 桥与 systemd 用户服务配置脚手架
+│   └── scripts/        # bake_assets.py 11 套立绘与 1:1 头像烘焙、emu_test_and_shot.js、ship_rpk.sh
+├── scripts/            # 宿主边缘网关 (wrist_uds_bridge / world / mind / lyrics / brief) 与内网 ntfy 桥
+├── tests/wrist_v070/   # 92 条隔离回归测试集与 Vela_Miwear5 3 屏问答端到端回放脚本
 ├── spikes/             # 小米健康云与硬件调试探针（敏感配置已 .gitignore 排除）
-└── docs/               # 完整项目需求、架构决策账本 (0001～0005) 与设计规格 (01～08)
+└── docs/               # 完整项目需求、架构决策账本 (0001～0006) 与设计规格 (01～09)
 ```
 
 ### 一键烘焙资产、签名打包并在无头模拟器截屏预览
@@ -104,6 +105,6 @@ bash scripts/ship_rpk.sh
 |---|---|
 | 全仓文档总索引 | [docs/INDEX.md](docs/INDEX.md) |
 | 设计原则与长期需求条款 | [docs/projectneed.md](docs/projectneed.md) |
-| 现行架构决策与完整实现规格 | [ADR-0005 一屏通用拍板器与自学习](docs/decisions/0005-minimal-decision-pad-and-autonomous-learning.md) · [design/08 端云协同 Spec](docs/design/08-minimal-decision-pad-and-autonomous-learning-spec.md) |
+| 现行架构决策与完整实现规格 | [ADR-0005 通用拍板与自学习](docs/decisions/0005-minimal-decision-pad-and-autonomous-learning.md) · [ADR-0006 3 屏赛博共生体与问答印证](docs/decisions/0006-cyber-symbiote-four-screen-living-world.md) · [design/08 拍板闭环 Spec](docs/design/08-minimal-decision-pad-and-autonomous-learning-spec.md) · [design/09 赛博共生体 Spec](docs/design/09-cyber-symbiote-living-world-spec.md) |
 | 硬件工具链、蓝牙红线与内网通知桥 | [design/05 硬件与验证基线](docs/design/05-hardware-toolchain-and-verification.md) · [design/07 内网 ntfy 通知桥](docs/design/07-intranet-ntfy-notification-bridge.md) |
 | 当前待办与交接状态 | [docs/NOW.md](docs/NOW.md) |
