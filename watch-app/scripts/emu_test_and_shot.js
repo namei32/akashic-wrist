@@ -110,13 +110,33 @@ async function sendTap(agent, x, y) {
       fs.writeFileSync(decidedShot, img2);
       console.log(`[emu] Saved decided screenshot: ${decidedShot} (${img2.length} bytes)`);
     } else {
-      // Poke giant centered hero character (center 216, 280)
+      // Tap 1: Poke giant centered hero character (216, 280); first QEMU touch takes ~600ms to wake + render
       await sendTap(agent, 216, 280);
-      await sleep(900);
+      await sleep(850);
       const pokeShot = path.join(OUT_DIR, `${SHOT_PREFIX}_poke.png`);
       const img2 = await agent.getScreenshot();
       fs.writeFileSync(pokeShot, img2);
       console.log(`[emu] Saved poke screenshot: ${pokeShot} (${img2.length} bytes)`);
+
+      // Tap 2: Tap again (cycles to care -> happy starlight wave) and capture mid-bloom full-screen starlight FX
+      await sleep(1400);
+      await sendTap(agent, 216, 280);
+      await sleep(450);
+      await sendTap(agent, 216, 280);
+      await sleep(480);
+      const starShot = path.join(OUT_DIR, `${SHOT_PREFIX}_star.png`);
+      const img3 = await agent.getScreenshot();
+      fs.writeFileSync(starShot, img3);
+      console.log(`[emu] Saved star-wave screenshot: ${starShot} (${img3.length} bytes)`);
+
+      // Tap 3: Tap top center mood pill (216, 31) to verify direct persistent mood cycling
+      await sleep(1400);
+      await sendTap(agent, 216, 31);
+      await sleep(480);
+      const moodShot = path.join(OUT_DIR, `${SHOT_PREFIX}_mood.png`);
+      const img4 = await agent.getScreenshot();
+      fs.writeFileSync(moodShot, img4);
+      console.log(`[emu] Saved mood screenshot: ${moodShot} (${img4.length} bytes)`);
     }
 
     if (kernelLines.length) {

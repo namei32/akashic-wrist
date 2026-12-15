@@ -1,0 +1,771 @@
+#!/usr/bin/env python3
+"""Akashic Wrist 赛博共生体 · 值班透明视界与认知成长引擎（Project Symbiote Phase 2）。
+
+边界约束：
+- 对 `watch/`（`log/`、`events/`、`cases.md`、`WATCH.md`、`journal/`、`places.md`、
+  `sources/phone-taste.jsonl`、`wrist-reviews.jsonl`、`trail.md`）严格只读，零写入；
+- 绝不向手表暴露邮箱地址或长隐私原文，且过滤 Vela MiSans 缺字（非 BMP emoji、`♪`、`✦` 等）；
+- 零 LLM 同步阻塞，单次 `GET /mind` 构建 `< 25 ms`、紧凑 JSON 载荷 `< 2.8 KiB`。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta
+import json
+import os
+from pathlib import Path
+import re
+from typing import Any
+
+from wrist_brief_service import (
+    CST,
+    _clean_md_line,
+    _clip_display,
+    _short_source_label,
+    now_cst,
+)
+from wrist_world_engine import _compute_days_together, _read_places_list
+
+# Match watch/log/YYYY-MM-DD.md decision lines:
+# - 17:18 #e5005 [arXiv AI 与 NLP] Title... → inbox｜Reasoning...（deepseek-flash）
+# - 16:51 #e4946 [phone.media] 哔哩哔哩 [playing] Title → log（deepseek-flash）
+_DECISION_LINE_RE = re.compile(
+    r"^-\s+(\d{2}:\d{2})\s+#([a-zA-Z0-9_-]+)\s+\[([^\]]+)\]\s+(.+?)\s*→\s*(log|inbox|wake)(?:\s*[｜|]\s*(.+?))?(?:\s*[（(][^）)]+[）)])?\s*$"
+)
+_MODEL_TAIL_RE = re.compile(r"[（(][a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)?[）)]\s*$")
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_CASE_DATE_RE = re.compile(r"^-\s+(\d{2}-\d{2})\s+(.+)$")
+
+ACTION_META: dict[str, tuple[str, str]] = {
+    "wake": ("已轻推", "wake"),
+    "inbox": ("留待看", "inbox"),
+    "log": ("已挡噪", "log"),
+}
+
+QA_ANSWERS_LOCK = asyncio.Lock()
+
+QA_ANSWER_LABELS: dict[str, tuple[str, str]] = {
+    "yes": ("是的", "好耶记下啦 +5★，今晚写进记忆~"),
+    "no": ("不是", "收到纠正 +5★，绝不瞎猜啦~"),
+    "unsure": ("不清楚", "懂啦看情况 +5★，不死记硬规矩~"),
+}
+
+VALID_QA_MOODS = frozenset(
+    {"calm", "happy", "care", "study", "shy", "salute", "hungry", "cold", "sleepy", "pout", "music"}
+)
+
+
+def _sanitize_vela_text(text: str) -> str:
+    """移除非 BMP Emoji 及 Vela MiSans 缺字符号（如 ♪、✦、➕），防止手腕渲染方块。"""
+    cleaned = _clean_md_line(text or "")
+    cleaned = _EMAIL_RE.sub("邮箱", cleaned)
+    out_chars: list[str] = []
+    for ch in cleaned:
+        cp = ord(ch)
+        if cp > 0xFFFF:
+            continue
+        if ch in ("♪", "♫", "✦", "✧", "➕", "✨", "🔥", "❄", "🌧", "☀", "⚡", "❤", "♥"):
+            continue
+        if 0x2600 <= cp <= 0x27BF and ch not in ("★", "✓", "°"):
+            continue
+        out_chars.append(ch)
+    res = re.sub(r"\s+", " ", "".join(out_chars)).strip()
+    return res
+
+
+_EXTRA_SOURCE_LABELS: dict[str, str] = {
+    "phone.location": "位置定位",
+    "phone.media": "媒体播放",
+    "phone.wechat": "微信消息",
+    "phone.gmail": "邮件动态",
+    "phone.shopping": "快递物流",
+    "phone.device": "手机状态",
+    "mi_health.posture": "体态久坐",
+    "mi_health.sleep": "睡眠同步",
+    "mi_health.auth": "健康同步",
+    "到点查看": "定时巡检",
+}
+
+
+def _friendly_source_label(raw_src: str) -> str:
+    s = raw_src.strip()
+    if s in _EXTRA_SOURCE_LABELS:
+        return _EXTRA_SOURCE_LABELS[s]
+    return _short_source_label(s)
+
+
+def _source_tone(source: str) -> str:
+    s = source.lower()
+    if any(k in s for k in ("arxiv", "openai", "codex", "hugging", "claude", "deepseek", "workspace")):
+        return "ai"
+    if any(k in s for k in ("英雄联盟", "apex", "lol", "steam")):
+        return "game"
+    if any(k in s for k in ("job", "牛客", "boss", "实习", "delivery", "shopping")):
+        return "job"
+    return "life"
+
+
+def _clean_reasoning(raw: str, action: str, short_src: str) -> str:
+    txt = _MODEL_TAIL_RE.sub("", (raw or "").strip()).strip()
+    txt = _sanitize_vela_text(txt)
+    txt = txt.strip("｜|：:，,。 ")
+    if not txt:
+        if action == "wake":
+            return f"这是 {short_src} 的重要实时信号，第一时间轻推提醒你~"
+        if action == "inbox":
+            return f"挑出 {short_src} 的高价值内容，收进待看等你方便时翻阅~"
+        return f"{short_src} 常规背景流水，我安静记下不打扰你~"
+    return _clip_display(txt, 108)
+
+
+def _clean_event_title(raw_title: str, source: str) -> str:
+    t = _MODEL_TAIL_RE.sub("", (raw_title or "").strip()).strip()
+    t = _sanitize_vela_text(t)
+    # Trim redundant "[playing]" / "到点叫我：" prefixes for scannability
+    t = re.sub(r"^(到点叫我[：:]\s*)", "", t)
+    if not t:
+        t = _friendly_source_label(source)
+    return _clip_display(t, 44)
+
+
+def _read_latest_log_file(watch_dir: Path, cur: datetime) -> tuple[str, list[str]]:
+    log_dir = watch_dir / "log"
+    today_str = cur.strftime("%Y-%m-%d")
+    yest_str = (cur - timedelta(days=1)).strftime("%Y-%m-%d")
+    for day_str in (today_str, yest_str):
+        p = log_dir / f"{day_str}.md"
+        if p.exists():
+            try:
+                lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+                if lines:
+                    return day_str, lines
+            except OSError:
+                continue
+    return today_str, []
+
+
+def _parse_watch_log(lines: list[str]) -> dict[str, Any]:
+    total = 0
+    silenced = 0
+    inbox_cnt = 0
+    wake_cnt = 0
+    sources: set[str] = set()
+    last_patrol_hm = "--:--"
+    last_dream_hm = ""
+    all_entries: list[dict[str, Any]] = []
+
+    for raw in lines:
+        line = raw.strip()
+        if not line.startswith("- "):
+            continue
+        m_hm = re.match(r"^-\s+(\d{2}:\d{2})\s+(.*)$", line)
+        if m_hm:
+            hm_val = m_hm.group(1)
+            rest_val = m_hm.group(2)
+            if any(k in rest_val for k in ("值班模型", "每日复盘", "对话收尾", "叫醒主 Agent")):
+                last_patrol_hm = hm_val
+            if "每日复盘" in rest_val or "整理记忆" in rest_val:
+                last_dream_hm = hm_val
+
+        m = _DECISION_LINE_RE.match(line)
+        if not m:
+            continue
+        hm, eid, raw_src, raw_title, action, raw_reason = m.groups()
+        last_patrol_hm = hm
+        total += 1
+        sources.add(raw_src.strip())
+        if action == "wake":
+            wake_cnt += 1
+        elif action == "inbox":
+            inbox_cnt += 1
+        else:
+            silenced += 1
+
+        short_src = _friendly_source_label(raw_src.strip())
+        reason_clean = _MODEL_TAIL_RE.sub("", (raw_reason or "").strip()).strip()
+        has_rich_reason = len(reason_clean) >= 6
+        action_label, action_key = ACTION_META.get(action, ("已挡噪", "log"))
+        all_entries.append(
+            {
+                "id": eid[:12],
+                "hm": hm,
+                "source": _clip_display(_sanitize_vela_text(short_src), 14, ellipsis=""),
+                "raw_source": raw_src.strip(),
+                "action": action_key,
+                "action_label": action_label,
+                "tone": _source_tone(raw_src),
+                "title": _clean_event_title(raw_title, raw_src),
+                "thought": _clean_reasoning(raw_reason or "", action, short_src),
+                "_rich": has_rich_reason,
+                "_order": total,
+            }
+        )
+
+    # Pick up to 5 highest-signal, diverse recent thought bubbles:
+    # Always try to include recent wake + inbox gems + recent meaningful log decisions,
+    # avoiding 5 identical Bilibili/arXiv clones.
+    selected: list[dict[str, Any]] = []
+    used_ids: set[str] = set()
+    src_counts: dict[str, int] = {}
+
+    def _try_add(entry: dict[str, Any], max_per_src: int = 2) -> bool:
+        if len(selected) >= 5 or entry["id"] in used_ids:
+            return False
+        skey = entry["raw_source"]
+        if src_counts.get(skey, 0) >= max_per_src:
+            return False
+        used_ids.add(entry["id"])
+        src_counts[skey] = src_counts.get(skey, 0) + 1
+        selected.append(entry)
+        return True
+
+    # Pass 1: latest wake (up to 1) & latest inbox (up to 2)
+    for entry in reversed(all_entries):
+        if entry["action"] == "wake" and entry["_rich"]:
+            if _try_add(entry, max_per_src=1):
+                break
+    inbox_added = 0
+    for entry in reversed(all_entries):
+        if entry["action"] == "inbox" and entry["_rich"]:
+            if _try_add(entry, max_per_src=2):
+                inbox_added += 1
+                if inbox_added >= 2:
+                    break
+    # Pass 2: latest meaningful log decisions with rich Chinese thoughts (diverse sources)
+    for entry in reversed(all_entries):
+        if len(selected) >= 5:
+            break
+        if entry["_rich"] and entry["action"] == "log":
+            _try_add(entry, max_per_src=1)
+    # Pass 3: fill any remaining slots with any recent entries
+    for entry in reversed(all_entries):
+        if len(selected) >= 5:
+            break
+        _try_add(entry, max_per_src=2)
+
+    # Order selected newest-first by original log order
+    selected.sort(key=lambda e: int(e["_order"]), reverse=True)
+    decisions = [
+        {
+            "id": e["id"],
+            "hm": e["hm"],
+            "source": e["source"],
+            "action": e["action"],
+            "action_label": e["action_label"],
+            "tone": e["tone"],
+            "title": e["title"],
+            "thought": e["thought"],
+        }
+        for e in selected
+    ]
+
+    quiet_pct = int(round(silenced / total * 100)) if total > 0 else 100
+    return {
+        "captured": total,
+        "silenced": silenced,
+        "inbox": inbox_cnt,
+        "nudged": wake_cnt,
+        "sources_count": len(sources),
+        "quiet_pct": quiet_pct,
+        "last_patrol_hm": last_patrol_hm,
+        "last_dream_hm": last_dream_hm,
+        "decisions": decisions,
+    }
+
+
+def _count_watch_rules(watch_dir: Path) -> tuple[int, int, int]:
+    """统计 watch/WATCH.md 中的叫醒嘱托与留意规则条数。"""
+    wpath = watch_dir / "WATCH.md"
+    if not wpath.exists():
+        return 0, 0, 0
+    section = ""
+    wake_n = 0
+    care_n = 0
+    try:
+        for raw in wpath.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = raw.strip()
+            if s.startswith("## "):
+                section = s[3:].strip()
+                continue
+            if s.startswith("- ["):
+                if "叫醒" in section:
+                    wake_n += 1
+                elif "留意" in section:
+                    care_n += 1
+    except OSError:
+        return 0, 0, 0
+    return wake_n + care_n, wake_n, care_n
+
+
+def _infer_case_tag(body: str) -> str:
+    low = body.lower()
+    if "openai" in low:
+        return "资讯去重"
+    if "拼多多" in body or "shopping" in low or "快递签收" in body:
+        return "快递补报"
+    if "外卖" in body or "delivery" in low:
+        return "外卖护航"
+    if "天气" in body or "ambient-today" in low or "小雨" in body or "降温" in body:
+        return "变天关心"
+    if "微信" in body or "转账" in body or "wechat" in low:
+        return "微信边界"
+    if "gmail" in low or "退信" in body:
+        return "邮箱降噪"
+    if "牛客" in body:
+        return "面经筛噪"
+    if "arxiv" in low:
+        return "论文精选"
+    if "审查" in body:
+        return "人审品味"
+    return "成长判例"
+
+
+def _distill_case_lesson(body: str) -> str:
+    # Remove raw event IDs (#e1234/#e5678) and parenthetical meta prefix before the colon
+    s = re.sub(r"#[a-zA-Z0-9_-]+(?:/#[a-zA-Z0-9_-]+)*", "", body)
+    # Prefer explicit "判例：" takeaway if present
+    if "判例：" in s:
+        core = s.split("判例：", 1)[1]
+    else:
+        m_split = re.search(r"^[（(][^）)]*[）)]\s*[：:]\s*(.+)$", s.strip())
+        if m_split:
+            core = m_split.group(1)
+        elif "：" in s:
+            head, tail = s.split("：", 1)
+            core = tail if len(tail.strip()) >= 14 else s
+        else:
+            core = s
+    # Drop long parenthetical implementation details like (`watch/cache/...`)
+    core = re.sub(r"（[^）]{18,}）", "", core)
+    core = re.sub(r"\([^)]{18,}\)", "", core)
+    core = _sanitize_vela_text(core)
+    return _clip_display(core, 108)
+
+
+def _read_optional_symbiote_diary(
+    watch_dir: Path,
+    cases_mtime: float,
+    max_items: int = 5,
+) -> list[dict[str, str]]:
+    """可选读取 watch/symbiote-diary.json（第一人称夜间润色手账）；缺失、陈旧或坏格式时静默回退快路径。"""
+    dpath = watch_dir / "symbiote-diary.json"
+    if not dpath.exists():
+        return []
+    try:
+        if cases_mtime > 0 and dpath.stat().st_mtime + 1.0 < cases_mtime:
+            return []
+        raw_obj = json.loads(dpath.read_text(encoding="utf-8", errors="replace"))
+    except Exception:
+        return []
+
+    items_raw: Any = raw_obj
+    if isinstance(raw_obj, dict):
+        items_raw = (
+            raw_obj.get("milestones")
+            or raw_obj.get("memories")
+            or raw_obj.get("entries")
+            or raw_obj.get("items")
+            or []
+        )
+    if not isinstance(items_raw, list):
+        return []
+
+    out: list[dict[str, str]] = []
+    for entry in items_raw:
+        if not isinstance(entry, dict):
+            continue
+        raw_date = str(entry.get("date") or "").strip()
+        m_dt = re.search(r"(\d{2})[-/](\d{2})$", raw_date)
+        norm_date = f"{m_dt.group(1)}/{m_dt.group(2)}" if m_dt else _clip_display(_sanitize_vela_text(raw_date), 8, ellipsis="")
+        raw_tag = _sanitize_vela_text(str(entry.get("tag") or "记在心上"))
+        raw_txt = _sanitize_vela_text(str(entry.get("lesson") or entry.get("text") or ""))
+        if not raw_txt:
+            continue
+        out.append(
+            {
+                "date": norm_date or "--/--",
+                "tag": _clip_display(raw_tag or "记在心上", 12, ellipsis=""),
+                "lesson": _clip_display(raw_txt, 108),
+            }
+        )
+        if len(out) >= max_items:
+            break
+    return out
+
+
+def _parse_cases_milestones(watch_dir: Path, max_items: int = 5) -> tuple[int, list[dict[str, str]]]:
+    cpath = watch_dir / "cases.md"
+    cases_mtime = 0.0
+    parsed: list[dict[str, str]] = []
+    if cpath.exists():
+        try:
+            cases_mtime = cpath.stat().st_mtime
+            for raw in cpath.read_text(encoding="utf-8", errors="replace").splitlines():
+                s = raw.strip()
+                m = _CASE_DATE_RE.match(s)
+                if not m:
+                    continue
+                date_str, body = m.group(1), m.group(2).strip()
+                parsed.append(
+                    {
+                        "date": date_str.replace("-", "/"),
+                        "tag": _infer_case_tag(body),
+                        "lesson": _distill_case_lesson(body),
+                    }
+                )
+        except OSError:
+            parsed = []
+
+    total = len(parsed)
+    fast_milestones = list(reversed(parsed))[:max_items]
+    diary_milestones = _read_optional_symbiote_diary(watch_dir, cases_mtime, max_items=max_items)
+    if not diary_milestones:
+        return total, fast_milestones
+
+    merged = list(diary_milestones)
+    seen_keys = {(m["date"], m["tag"]) for m in merged}
+    for fm in fast_milestones:
+        if len(merged) >= max_items:
+            break
+        if (fm["date"], fm["tag"]) not in seen_keys:
+            merged.append(fm)
+            seen_keys.add((fm["date"], fm["tag"]))
+    return total, merged[:max_items]
+
+
+def _count_wrist_reviews(watch_dir: Path) -> int:
+    rpath = watch_dir / "wrist-reviews.jsonl"
+    if not rpath.exists():
+        return 0
+    cnt = 0
+    try:
+        for raw in rpath.read_text(encoding="utf-8", errors="replace").splitlines():
+            if raw.strip():
+                cnt += 1
+    except OSError:
+        return 0
+    return cnt
+
+
+def _infer_qa_mood_and_tone(tag: str, question: str, explicit_mood: str) -> tuple[str, str]:
+    merged = f"{tag} {question}".lower()
+    mood = explicit_mood.strip().lower()
+    if mood not in VALID_QA_MOODS:
+        if any(k in merged for k in ("作息", "熬夜", "睡", "早起", "午睡", "夜里")):
+            mood = "sleepy"
+        elif any(k in merged for k in ("饮食", "口味", "外卖", "吃", "辣", "夜宵", "饭", "奶茶")):
+            mood = "hungry"
+        elif any(k in merged for k in ("歌", "音乐", "耳机", "旋律", "女声")):
+            mood = "music"
+        elif any(k in merged for k in ("复习", "求职", "科研", "代码", "笔记", "项目", "面试")):
+            mood = "study"
+        elif any(k in merged for k in ("打扰", "提醒", "震", "组会", "边界", "分寸")):
+            mood = "care"
+        else:
+            mood = "shy"
+
+    if mood in ("hungry",):
+        tone = "food"
+    elif mood in ("study", "music"):
+        tone = "ai"
+    elif mood in ("sleepy", "cold"):
+        tone = "rest"
+    else:
+        tone = "care"
+    return mood, tone
+
+
+def _load_qa_answers_stats(watch_dir: Path, today_str: str) -> tuple[set[str], int, int]:
+    """只读统计 watch/wrist-answers.jsonl 中已答题目 ID、今日答题数与累计答题数。"""
+    apath = watch_dir / "wrist-answers.jsonl"
+    answered_ids: set[str] = set()
+    answered_today = 0
+    if not apath.exists():
+        return answered_ids, 0, 0
+    try:
+        for raw in apath.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            qid = str(obj.get("question_id") or "").strip()
+            if not qid or qid in answered_ids:
+                continue
+            answered_ids.add(qid)
+            at_str = str(obj.get("at") or "")
+            if at_str.startswith(today_str):
+                answered_today += 1
+    except OSError:
+        return set(), 0, 0
+    return answered_ids, answered_today, len(answered_ids)
+
+
+def _read_pending_questions(
+    watch_dir: Path,
+    answered_ids: set[str],
+    cur: datetime,
+    max_items: int = 6,
+) -> list[dict[str, str]]:
+    """只读加载 watch/wrist-questions.json 中尚未回答且未过期的动态问题（零硬编码题库）。"""
+    qpath = watch_dir / "wrist-questions.json"
+    if not qpath.exists():
+        return []
+    try:
+        raw_obj = json.loads(qpath.read_text(encoding="utf-8", errors="replace"))
+    except Exception:
+        return []
+
+    raw_list: Any = raw_obj
+    if isinstance(raw_obj, dict):
+        raw_list = raw_obj.get("questions") or raw_obj.get("items") or []
+    if not isinstance(raw_list, list):
+        return []
+
+    now_ts = int(cur.timestamp())
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in raw_list:
+        if not isinstance(item, dict):
+            continue
+        qid = str(item.get("id") or item.get("question_id") or "").strip()[:36]
+        if not qid or qid in answered_ids or qid in seen:
+            continue
+        exp_raw = str(item.get("expires_at") or "").strip()
+        if exp_raw:
+            try:
+                exp_dt = datetime.fromisoformat(exp_raw.replace("Z", "+00:00"))
+                if int(exp_dt.timestamp()) <= now_ts:
+                    continue
+            except Exception:
+                pass
+        q_txt = _sanitize_vela_text(str(item.get("question") or item.get("text") or ""))
+        if not q_txt:
+            continue
+        tag_txt = _sanitize_vela_text(str(item.get("tag") or "小好奇")) or "小好奇"
+        ctx_txt = _sanitize_vela_text(str(item.get("context") or item.get("reason") or ""))
+        mood, tone = _infer_qa_mood_and_tone(tag_txt, q_txt, str(item.get("mood") or ""))
+        seen.add(qid)
+        out.append(
+            {
+                "id": qid,
+                "tag": _clip_display(tag_txt, 12, ellipsis=""),
+                "mood": mood,
+                "tone": tone,
+                "question": _clip_display(q_txt, 92),
+                "context": _clip_display(ctx_txt, 38) if ctx_txt else "想一点点更懂你的日常偏好~",
+            }
+        )
+        if len(out) >= max_items:
+            break
+    return out
+
+
+async def record_qa_answer(
+    *,
+    watch_dir: Path,
+    question_id: str,
+    answer: str,
+    question: str = "",
+    tag: str = "",
+    context: str = "",
+    request_id: str = "",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """将用户在手表第 2 屏回答的 yes/no/unsure 幂等追加至 watch/wrist-answers.jsonl，供夜间复盘与 Dream 吸收。"""
+    cur = now or now_cst()
+    today_str = cur.strftime("%Y-%m-%d")
+    qid = str(question_id or "").strip()[:36]
+    ans = str(answer or "").strip().lower()
+    if not qid or ans not in QA_ANSWER_LABELS:
+        return {"ok": False, "error": "invalid_qa_answer", "ack_line": "无效的回答选项"}
+
+    answer_zh, ack_line = QA_ANSWER_LABELS[ans]
+
+    async with QA_ANSWERS_LOCK:
+        answered_ids, answered_today, answered_total = _load_qa_answers_stats(watch_dir, today_str)
+        if qid in answered_ids:
+            return {
+                "ok": True,
+                "duplicate": True,
+                "question_id": qid,
+                "answer": ans,
+                "answered_today": answered_today,
+                "answered_total": answered_total,
+                "ack_line": ack_line,
+            }
+
+        # Enrich question text/tag/context from wrist-questions.json if omitted by thin watch request
+        q_txt = _sanitize_vela_text(question)
+        tag_txt = _sanitize_vela_text(tag)
+        ctx_txt = _sanitize_vela_text(context)
+        qpath = watch_dir / "wrist-questions.json"
+        if (not q_txt or not tag_txt) and qpath.exists():
+            try:
+                q_obj = json.loads(qpath.read_text(encoding="utf-8", errors="replace"))
+                q_items = q_obj.get("questions", []) if isinstance(q_obj, dict) else q_obj
+                if isinstance(q_items, list):
+                    for it in q_items:
+                        if isinstance(it, dict) and str(it.get("id") or "").strip() == qid:
+                            if not q_txt:
+                                q_txt = _sanitize_vela_text(str(it.get("question") or ""))
+                            if not tag_txt:
+                                tag_txt = _sanitize_vela_text(str(it.get("tag") or ""))
+                            if not ctx_txt:
+                                ctx_txt = _sanitize_vela_text(str(it.get("context") or ""))
+                            break
+            except Exception:
+                pass
+
+        record: dict[str, Any] = {
+            "ts": int(cur.timestamp()),
+            "at": cur.isoformat(timespec="seconds"),
+            "question_id": qid,
+            "tag": _clip_display(tag_txt or "小好奇", 20, ellipsis=""),
+            "question": _clip_display(q_txt or qid, 140),
+            "answer": ans,
+            "answer_zh": answer_zh,
+            "channel": "redmi_watch_6",
+        }
+        if ctx_txt:
+            record["context"] = _clip_display(ctx_txt, 80)
+        if request_id:
+            record["request_id"] = str(request_id).strip()[:48]
+
+        apath = watch_dir / "wrist-answers.jsonl"
+        apath.parent.mkdir(parents=True, exist_ok=True)
+        with open(apath, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+
+        return {
+            "ok": True,
+            "duplicate": False,
+            "question_id": qid,
+            "answer": ans,
+            "answered_today": answered_today + 1,
+            "answered_total": answered_total + 1,
+            "ack_line": ack_line,
+        }
+
+
+def _build_taste_line(watch_dir: Path, places: list[str]) -> str:
+    """从真实 phone-taste.jsonl 与 places.md 提炼一句话「她记住的你」。"""
+    artists: list[str] = []
+    has_bili_game = False
+    has_bili_ai = False
+    tpath = watch_dir / "sources" / "phone-taste.jsonl"
+    if tpath.exists():
+        try:
+            for raw in tpath.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                title = str(obj.get("title") or "")
+                text = str(obj.get("text") or "")
+                merged = f"{title} {text}"
+                if "Apple Music" in title and " - " in title:
+                    art = title.split(" - ", 1)[1].strip()
+                    if art and art not in artists:
+                        artists.append(art)
+                if any(k in merged for k in ("英雄联盟", "佐伊", "滑板鞋", "Apex", "上单")):
+                    has_bili_game = True
+                if any(k in merged for k in ("Agent", "子代理", "AI", "GPT", "Claude")):
+                    has_bili_ai = True
+        except OSError:
+            pass
+
+    bits: list[str] = []
+    if places:
+        short_p = [p.replace("安大", "") if len(p) >= 4 else p for p in places[:2]]
+        bits.append("/".join(short_p))
+    if artists:
+        bits.append("爱听" + "/".join(artists[:2]))
+    if has_bili_game and has_bili_ai:
+        bits.append("AI与游戏")
+    elif has_bili_ai:
+        bits.append("AI工程")
+    elif has_bili_game:
+        bits.append("游戏视频")
+
+    if not bits:
+        return "正在一点点熟悉你的日常作息与品味~"
+    return _clip_display(" · ".join(bits), 40)
+
+
+def build_mind_payload(
+    *,
+    watch_dir: Path,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """构建 GET /mind（值班过滤漏斗 + 5 条思考气泡 + 认知成长记忆，严格 < 2.8 KiB）。"""
+    cur = now or now_cst()
+    now_ts = int(cur.timestamp())
+
+    log_day, log_lines = _read_latest_log_file(watch_dir, cur)
+    parsed_log = _parse_watch_log(log_lines)
+    rules_total, wake_rules, care_rules = _count_watch_rules(watch_dir)
+    cases_total, milestones = _parse_cases_milestones(watch_dir, max_items=5)
+    days_together = _compute_days_together(watch_dir, cur)
+    places = _read_places_list(watch_dir)
+    reviews_total = _count_wrist_reviews(watch_dir)
+    answered_ids, qa_today, qa_total = _load_qa_answers_stats(watch_dir, cur.strftime("%Y-%m-%d"))
+    qa_questions = _read_pending_questions(watch_dir, answered_ids, cur, max_items=6)
+    taste_line = _build_taste_line(watch_dir, places)
+
+    if parsed_log["captured"] > 0:
+        funnel_note = f"帮你把 {parsed_log['quiet_pct']}% 噪音安静挡在门外~"
+    else:
+        funnel_note = "今天风平浪静，哨兵正在轻声值守~"
+
+    dream_note = (
+        f"今晨 {parsed_log['last_dream_hm']} 已复盘沉淀新记忆"
+        if parsed_log["last_dream_hm"]
+        else f"已记住 {rules_total} 条默契 · 印证 {qa_total} 个细节"
+    )
+
+    return {
+        "schema_version": 2,
+        "server_ts": now_ts,
+        "log_day": log_day,
+        "qa": {
+            "pending_count": len(qa_questions),
+            "answered_today": qa_today,
+            "answered_total": qa_total,
+            "questions": qa_questions,
+        },
+        "funnel": {
+            "captured": parsed_log["captured"],
+            "silenced": parsed_log["silenced"],
+            "inbox": parsed_log["inbox"],
+            "nudged": parsed_log["nudged"],
+            "sources_count": parsed_log["sources_count"],
+            "quiet_pct": parsed_log["quiet_pct"],
+            "last_patrol_hm": parsed_log["last_patrol_hm"],
+            "note": funnel_note,
+        },
+        "decisions": parsed_log["decisions"][:3],
+        "memory": {
+            "days_together": days_together,
+            "rules_count": rules_total,
+            "wake_rules": wake_rules,
+            "care_rules": care_rules,
+            "cases_count": cases_total,
+            "places_count": len(places),
+            "reviews_total": reviews_total,
+            "qa_answered_total": qa_total,
+            "taste_line": taste_line,
+            "dream_note": _clip_display(dream_note, 38),
+            "milestones": milestones,
+        },
+    }

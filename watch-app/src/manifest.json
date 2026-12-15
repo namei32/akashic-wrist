@@ -1,8 +1,8 @@
 {
   "package": "com.akashic.wrist",
   "name": "啾啾拍板",
-  "versionName": "0.7.0",
-  "versionCode": 10,
+  "versionName": "0.16.0",
+  "versionCode": 19,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [
@@ -13,6 +13,9 @@
       "name": "system.fetch"
     },
     {
+      "name": "system.sensor"
+    },
+    {
       "name": "system.vibrator"
     },
     {
@@ -20,6 +23,9 @@
     },
     {
       "name": "system.battery"
+    },
+    {
+      "name": "system.brightness"
     }
   ],
   "config": {

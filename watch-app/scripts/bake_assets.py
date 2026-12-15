@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """
-v0.7.0 Giant-Character Zero-Dialog-Box Starlight AMOLED Assets for REDMI Watch 6 (432x514, R=66)
-- Bakes 24-bit true-color borderless AMOLED starlight backdrops with centered hero aura (ZERO card boxes!):
-  * bg_star_idle.png  (rich blue-violet starlight + centered lavender aura + crisp 4-point stars)
-  * bg_star_night.png (calmer midnight indigo starlight for late-night sky warmth)
-  * bg_star_prop.png  (upper-center luminous hero halo for giant 284x284 proposal/expression mode)
-- Bakes smooth RGBA alpha scrims so floating borderless spoken text stays razor-sharp over hero hem:
-  * scrim_bottom.png  (432x320 transparent -> deep starlight black vertical fade)
-  * scrim_slots.png   (432x150 lighter bottom fade behind dynamic whisper slots)
-- Bakes slim, warm gradient reply pill:
-  * btn_approve_grad.png (202x54 R=27 diagonal soft violet gradient pill)
-- Bakes 6 luminous hero sprites (256x256 RGBA, soft lavender rim glow):
-  * hero_watchface.png, hero_happy.png, hero_sleepy.png, hero_care.png, hero_poke_shy.png, hero_poke_pout.png
-- Prunes legacy card/box/progress-bar/mini assets so release .rpk stays light (~1 MB).
+v0.8.0 Full-Screen Starlight Motion & Persistent Mood Assets for REDMI Watch 6 (432x514, R=66)
+- Bakes 5 full-screen 432x514 AMOLED starlight mood backdrops (zero card boxes, seamless R=66 melt):
+  * bg_star_idle.png   (deep blue-violet starlight — calm)
+  * bg_star_warm.png   (warm lavender-gold aurora — happy / care / salute)
+  * bg_star_blush.png  (sakura-pink & berry-violet nebula — shy / pout / hungry)
+  * bg_star_night.png  (serene midnight-indigo moonlight — sleepy / late-night)
+  * bg_star_prop.png   (focused upper-center halo — proposal)
+- Bakes 3 full-screen 432x514 RGBA animated FX overlays:
+  * fx_ambient_stars.png (full-screen twinkling stars & corner glints for breathing sky)
+  * fx_tap_wave.png      (full-screen R=66 bezel aura + expanding starlight ring + corner starbursts)
+  * fx_tap_warm.png      (full-screen blush bezel glow + floating hearts & golden starbursts)
+- Bakes smooth RGBA lower scrims + gradient confirm pill:
+  * scrim_bottom.png (432x220 gentle lower fade behind spoken voice)
+  * scrim_slots.png  (432x150 lighter bottom fade behind dynamic slots)
+  * btn_approve_grad.png (202x54 R=27 violet gradient pill)
+- Bakes ALL 8 luminous hero sprites (256x256 RGBA, soft lavender rim glow):
+  * hero_watchface, hero_happy, hero_care, hero_sleepy, hero_stretch, hero_hungry, hero_poke_shy, hero_poke_pout
 """
 import math
 import os
@@ -161,7 +165,6 @@ def resize_area_rgba(src_w, src_h, src, dst_w, dst_h):
 
 
 def enhance_anime_contrast(w, h, buf, contrast=1.12, sat=1.10, lift_dark=0.04):
-    """Crisp anime readability on dark AMOLED without crushing dark outfit details."""
     out = bytearray(buf)
     for i in range(0, w * h * 4, 4):
         if buf[i + 3] < 16:
@@ -203,7 +206,6 @@ def unsharp_mask_rgba(w, h, buf, amount=0.58):
 
 
 def add_starlight_rim_glow(w, h, buf, glow_r=5.0, glow_alpha=0.28, rim_r=1.2):
-    """Subtle luminous lavender rim + soft purple glow so character pops naturally on AMOLED starlight."""
     alpha = [buf[(y * w + x) * 4 + 3] / 255.0 for y in range(h) for x in range(w)]
     gi = int(math.ceil(glow_r))
     glow_offsets = []
@@ -320,7 +322,7 @@ def sdf_rrect(px, py, x, y, w, h, r):
 
 
 def draw_four_point_star(cv, cx, cy, r_outer, cr, cg, cb, ca=0.92):
-    pad = int(r_outer) + 3
+    pad = int(r_outer * 1.5) + 3
     for py in range(max(0, int(cy) - pad), min(cv.h, int(cy) + pad + 1)):
         for px in range(max(0, int(cx) - pad), min(cv.w, int(cx) + pad + 1)):
             dx = abs(px + 0.5 - cx)
@@ -330,8 +332,8 @@ def draw_four_point_star(cv, cx, cy, r_outer, cr, cg, cb, ca=0.92):
             if cov > 0:
                 cv.blend_px(px, py, cr, cg, cb, ca * cov)
             dist = math.hypot(dx, dy)
-            if dist < r_outer * 1.4:
-                halo = math.exp(-(dist * dist) / (r_outer * r_outer * 0.45)) * 0.22
+            if dist < r_outer * 1.5:
+                halo = math.exp(-(dist * dist) / (r_outer * r_outer * 0.45)) * 0.28
                 cv.blend_px(px, py, cr, cg, cb, ca * halo)
 
 
@@ -345,70 +347,119 @@ def draw_star_dot(cv, cx, cy, rad, cr, cg, cb, ca=0.65):
                 cv.blend_px(px, py, cr, cg, cb, ca * cov)
 
 
-def make_starlight_canvas(night=False, aura_y=304.0, aura_r=182.0):
+def draw_soft_heart(cv, cx, cy, size, cr, cg, cb, ca=0.92):
+    pad = int(size * 1.8) + 3
+    for py in range(max(0, int(cy) - pad), min(cv.h, int(cy) + pad + 1)):
+        for px in range(max(0, int(cx) - pad), min(cv.w, int(cx) + pad + 1)):
+            # Clean symmetrical anime heart SDF (normalized so width~2*size, height~2*size)
+            x = abs((px + 0.5 - cx) / size)
+            y = -(py + 0.5 - cy) / size + 0.52
+            if x + y > 1.0:
+                d = math.hypot(x - 0.25, y - 0.75) - (math.sqrt(2.0) / 4.0)
+            else:
+                d1 = math.hypot(x, y - 1.0)
+                k = 0.5 * max(x + y, 0.0)
+                d2 = math.hypot(x - k, y - k)
+                d = min(d1, d2) * (1.0 if (x - y) > 0.0 else -1.0)
+            cov = clamp(0.06 - d * size * 0.45)
+            if cov > 0:
+                cv.blend_px(px, py, cr, cg, cb, ca * cov)
+            if d < 0.65:
+                halo = math.exp(-(max(d, 0.0) ** 2) / 0.14) * 0.24
+                cv.blend_px(px, py, cr, cg, cb, ca * halo)
+
+
+def make_starlight_canvas(theme="calm", aura_y=302.0, aura_r=192.0):
     W, H = 432, 514
+    palettes = {
+        "calm": {
+            "core": (64.0, 46.0, 142.0),
+            "mid": (23.0, 19.0, 58.0),
+            "edge": (4.0, 4.0, 10.0),
+            "aurora1": (176.0, 128.0, 252.0, 0.24),
+            "aurora2": (118.0, 168.0, 255.0, 0.16),
+            "halo": (158.0, 124.0, 255.0, 0.34),
+            "star_scale": 1.0,
+        },
+        "warm": {
+            "core": (92.0, 52.0, 148.0),
+            "mid": (34.0, 22.0, 62.0),
+            "edge": (6.0, 4.0, 11.0),
+            "aurora1": (255.0, 196.0, 134.0, 0.26),
+            "aurora2": (238.0, 134.0, 226.0, 0.22),
+            "halo": (244.0, 178.0, 255.0, 0.36),
+            "star_scale": 1.05,
+        },
+        "blush": {
+            "core": (112.0, 44.0, 116.0),
+            "mid": (40.0, 16.0, 52.0),
+            "edge": (7.0, 4.0, 11.0),
+            "aurora1": (255.0, 124.0, 188.0, 0.28),
+            "aurora2": (184.0, 112.0, 255.0, 0.22),
+            "halo": (255.0, 142.0, 206.0, 0.36),
+            "star_scale": 1.02,
+        },
+        "night": {
+            "core": (34.0, 42.0, 96.0),
+            "mid": (13.0, 16.0, 42.0),
+            "edge": (3.0, 3.0, 8.0),
+            "aurora1": (118.0, 152.0, 255.0, 0.20),
+            "aurora2": (146.0, 124.0, 232.0, 0.14),
+            "halo": (124.0, 146.0, 246.0, 0.26),
+            "star_scale": 0.78,
+        },
+    }
+    p = palettes[theme]
     cv = Canvas(W, H, (4, 4, 9, 1.0))
 
-    cx = W * 0.50
-    cy = aura_y
-    rx = W * 0.88
-    ry = H * 0.72
-
-    ax = W * 0.22
-    ay = H * 0.20
-
+    cx, cy = W * 0.50, aura_y
+    rx, ry = W * 0.90, H * 0.76
+    ax1, ay1 = W * 0.20, H * 0.18
+    ax2, ay2 = W * 0.82, H * 0.78
     hx, hy = W * 0.50, aura_y
+
+    c0, c1, c2 = p["core"], p["mid"], p["edge"]
+    a1r, a1g, a1b, a1w = p["aurora1"]
+    a2r, a2g, a2b, a2w = p["aurora2"]
+    hr, hg, hb, hw = p["halo"]
 
     for y in range(H):
         ny = (y - cy) / ry
-        ay_d = (y - ay) / (H * 0.34)
+        ay1_d = (y - ay1) / (H * 0.36)
+        ay2_d = (y - ay2) / (H * 0.38)
         hy_d = (y - hy) / aura_r
         for x in range(W):
             nx = (x - cx) / rx
             d = math.hypot(nx, ny)
-            if night:
-                if d < 0.48:
-                    t = d / 0.48
-                    r = lerp(36.0, 14.0, t)
-                    g = lerp(28.0, 13.0, t)
-                    b = lerp(84.0, 36.0, t)
-                else:
-                    t = clamp((d - 0.48) / 0.62)
-                    r = lerp(14.0, 3.0, t)
-                    g = lerp(13.0, 3.0, t)
-                    b = lerp(36.0, 7.0, t)
+            if d < 0.50:
+                t = d / 0.50
+                r = lerp(c0[0], c1[0], t)
+                g = lerp(c0[1], c1[1], t)
+                b = lerp(c0[2], c1[2], t)
             else:
-                if d < 0.48:
-                    t = d / 0.48
-                    r = lerp(64.0, 23.0, t)
-                    g = lerp(46.0, 19.0, t)
-                    b = lerp(138.0, 56.0, t)
-                else:
-                    t = clamp((d - 0.48) / 0.62)
-                    r = lerp(23.0, 4.0, t)
-                    g = lerp(19.0, 4.0, t)
-                    b = lerp(56.0, 10.0, t)
+                t = clamp((d - 0.50) / 0.62)
+                r = lerp(c1[0], c2[0], t)
+                g = lerp(c1[1], c2[1], t)
+                b = lerp(c1[2], c2[2], t)
 
-            # Soft aurora wash upper-left
-            ad = math.hypot((x - ax) / (W * 0.48), ay_d)
-            if ad < 1.0:
-                aglow = ((1.0 - ad) ** 2.2) * (0.14 if night else 0.22)
-                r = lerp(r, 178.0 if not night else 118.0, aglow)
-                g = lerp(g, 128.0 if not night else 98.0, aglow)
-                b = lerp(b, 252.0, aglow)
+            ad1 = math.hypot((x - ax1) / (W * 0.52), ay1_d)
+            if ad1 < 1.0:
+                w1 = ((1.0 - ad1) ** 2.1) * a1w
+                r, g, b = lerp(r, a1r, w1), lerp(g, a1g, w1), lerp(b, a1b, w1)
 
-            # Centered luminous aura behind giant Jiujiu
+            ad2 = math.hypot((x - ax2) / (W * 0.50), ay2_d)
+            if ad2 < 1.0:
+                w2 = ((1.0 - ad2) ** 2.1) * a2w
+                r, g, b = lerp(r, a2r, w2), lerp(g, a2g, w2), lerp(b, a2b, w2)
+
             hd = math.hypot((x - hx) / aura_r, hy_d)
             if hd < 1.0:
-                hg = ((1.0 - hd) ** 1.9) * (0.22 if night else 0.34)
-                r = lerp(r, 158.0, hg)
-                g = lerp(g, 122.0, hg)
-                b = lerp(b, 255.0, hg)
+                wh = ((1.0 - hd) ** 1.85) * hw
+                r, g, b = lerp(r, hr, wh), lerp(g, hg, wh), lerp(b, hb, wh)
 
-            # Smooth AMOLED corner fade for R=66 bezel
-            ed = sdf_rrect(x + 0.5, y + 0.5, 6, 6, W - 12, H - 12, 62)
-            if ed > -18.0:
-                vig = smoothstep(-18.0, 6.0, ed) * 0.58
+            ed = sdf_rrect(x + 0.5, y + 0.5, 5, 5, W - 10, H - 10, 62)
+            if ed > -16.0:
+                vig = smoothstep(-16.0, 6.0, ed) * 0.52
                 r *= (1.0 - vig)
                 g *= (1.0 - vig)
                 b *= (1.0 - vig)
@@ -416,85 +467,169 @@ def make_starlight_canvas(night=False, aura_y=304.0, aura_r=182.0):
             i = y * W + x
             cv.r[i], cv.g[i], cv.b[i], cv.a[i] = r, g, b, 1.0
 
-    # Framing sparkle stars positioned in the open flanks so they never collide with centered text
+    # Subtle base flank stars (animated twinkle layer adds dynamic full-screen stars on top)
+    sc = p["star_scale"]
     stars = (
-        (54, 118, 6.8, (236, 224, 255), 0.88),
-        (378, 114, 7.6, (218, 232, 255), 0.90),
-        (46, 286, 5.4, (255, 220, 244), 0.78),
-        (388, 276, 5.8, (220, 210, 255), 0.80),
+        (52, 118, 6.2, (236, 224, 255), 0.72),
+        (380, 112, 7.0, (224, 234, 255), 0.74),
+        (42, 290, 5.0, (255, 222, 244), 0.65),
+        (390, 280, 5.4, (224, 214, 255), 0.66),
     )
     for sx, sy, sr, col, ca in stars:
-        draw_four_point_star(cv, sx, sy, sr, col[0], col[1], col[2], ca * (0.72 if night else 1.0))
-
-    dust = (
-        (96, 86, 1.4, (212, 206, 255), 0.42),
-        (338, 84, 1.4, (196, 224, 255), 0.42),
-        (64, 204, 1.3, (226, 210, 255), 0.38),
-        (368, 198, 1.3, (255, 234, 248), 0.40),
-        (52, 378, 1.2, (198, 188, 246), 0.34),
-        (380, 370, 1.2, (198, 188, 246), 0.34),
-    )
-    for dx, dy, dr, col, ca in dust:
-        draw_star_dot(cv, dx, dy, dr, col[0], col[1], col[2], ca)
+        draw_four_point_star(cv, sx, sy, sr, col[0], col[1], col[2], ca * sc)
 
     return cv
 
 
 def bake_backgrounds():
-    cv_day = make_starlight_canvas(night=False, aura_y=306.0, aura_r=184.0)
-    write_png_rgba(os.path.join(OUT_IMG, "bg_star_idle.png"), 432, 514, cv_day.to_rgba_bytes(), rgb_only=True)
+    for fname, theme, ay, ar in (
+        ("bg_star_idle.png", "calm", 300.0, 192.0),
+        ("bg_star_warm.png", "warm", 296.0, 198.0),
+        ("bg_star_blush.png", "blush", 296.0, 198.0),
+        ("bg_star_night.png", "night", 304.0, 188.0),
+        ("bg_star_prop.png", "calm", 182.0, 184.0),
+    ):
+        cv = make_starlight_canvas(theme=theme, aura_y=ay, aura_r=ar)
+        write_png_rgba(os.path.join(OUT_IMG, fname), 432, 514, cv.to_rgba_bytes(), rgb_only=True)
 
-    cv_night = make_starlight_canvas(night=True, aura_y=306.0, aura_r=184.0)
-    write_png_rgba(os.path.join(OUT_IMG, "bg_star_night.png"), 432, 514, cv_night.to_rgba_bytes(), rgb_only=True)
 
-    # Zero-box upper-center aura backdrop for proposal / speaking state
-    cv_prop = make_starlight_canvas(night=False, aura_y=180.0, aura_r=176.0)
-    write_png_rgba(os.path.join(OUT_IMG, "bg_star_prop.png"), 432, 514, cv_prop.to_rgba_bytes(), rgb_only=True)
+def bake_fullscreen_fx():
+    W, H = 432, 514
+
+    # 1. Full-screen breathing ambient starfield (spans all 4 corners & edges)
+    cv_amb = Canvas(W, H, (0, 0, 0, 0.0))
+    amb_stars = (
+        (38, 72, 7.2, (246, 238, 255), 0.90),
+        (392, 68, 7.6, (255, 240, 210), 0.92),
+        (74, 174, 5.2, (216, 232, 255), 0.80),
+        (364, 182, 5.6, (255, 218, 244), 0.84),
+        (32, 344, 6.4, (232, 222, 255), 0.86),
+        (400, 348, 6.8, (255, 232, 214), 0.88),
+        (68, 454, 5.8, (220, 234, 255), 0.82),
+        (366, 456, 6.0, (255, 214, 242), 0.84),
+    )
+    for sx, sy, sr, col, ca in amb_stars:
+        draw_four_point_star(cv_amb, sx, sy, sr, col[0], col[1], col[2], ca)
+    amb_dots = (
+        (108, 66, 1.8, (236, 224, 255), 0.72),
+        (326, 62, 1.8, (255, 238, 206), 0.72),
+        (26, 218, 1.9, (220, 232, 255), 0.68),
+        (406, 224, 1.9, (255, 218, 242), 0.68),
+        (50, 412, 1.7, (236, 220, 255), 0.65),
+        (382, 410, 1.7, (218, 236, 255), 0.65),
+        (132, 478, 1.6, (255, 232, 246), 0.62),
+        (300, 478, 1.6, (226, 218, 255), 0.62),
+    )
+    for dx, dy, dr, col, ca in amb_dots:
+        draw_star_dot(cv_amb, dx, dy, dr, col[0], col[1], col[2], ca)
+    write_png_rgba(os.path.join(OUT_IMG, "fx_ambient_stars.png"), W, H, cv_amb.to_rgba_bytes(), rgb_only=False)
+
+    # 2. Delicate translucent R=66 bezel aurora rim (216x257 -> 432x514 pure opacity, NO muddy grey inner ring!)
+    FW, FH = 216, 257
+    for fname, mode in (("fx_tap_wave.png", "star"), ("fx_tap_warm.png", "warm")):
+        cv = Canvas(FW, FH, (0, 0, 0, 0.0))
+        for y in range(FH):
+            for x in range(FW):
+                # Refined edge-to-edge R=66 jewel-toned translucent aurora rim against all 4 borders
+                ed = sdf_rrect(x + 0.5, y + 0.5, 0, 0, FW, FH, 33.0)
+                if ed <= 0.5 and ed > -26.0:
+                    rim = math.exp(-((ed + 2.2) ** 2) / 14.0) * 0.46
+                    soft = math.exp(-((ed + 9.0) ** 2) / 96.0) * 0.16
+                    a = clamp(rim + soft, 0.0, 0.50)
+                    if a > 0.01:
+                        if mode == "star":
+                            cv.blend_px(x, y, 168.0, 128.0, 255.0, a)
+                        else:
+                            cv.blend_px(x, y, 255.0, 118.0, 192.0, a)
+
+        write_png_rgba(os.path.join(OUT_IMG, fname), FW, FH, cv.to_rgba_bytes(), rgb_only=False)
+
+    # 3. Full-screen rising starbursts / hearts layer (432x514 sparse RGBA — razor-sharp & tiny ~6 KB, animates translateY!)
+    for fname, mode in (("fx_rise_star.png", "star"), ("fx_rise_warm.png", "warm")):
+        cv = Canvas(W, H, (0, 0, 0, 0.0))
+        if mode == "star":
+            stars = (
+                (46, 86, 13.0, (255, 248, 255), 0.96),
+                (386, 90, 13.5, (218, 240, 255), 0.96),
+                (28, 222, 10.5, (224, 206, 255), 0.94),
+                (404, 232, 11.0, (255, 234, 194), 0.94),
+                (48, 378, 12.0, (210, 236, 255), 0.95),
+                (384, 384, 12.5, (255, 214, 246), 0.95),
+                (118, 456, 9.5, (238, 226, 255), 0.90),
+                (314, 454, 9.8, (255, 238, 208), 0.90),
+                (138, 62, 8.2, (226, 238, 255), 0.88),
+                (294, 64, 8.4, (248, 222, 255), 0.88),
+            )
+            for sx, sy, sr, col, ca in stars:
+                draw_four_point_star(cv, sx, sy, sr, col[0], col[1], col[2], ca)
+            dots = (
+                (82, 140, 3.0, (238, 228, 255), 0.84),
+                (352, 146, 3.2, (255, 236, 204), 0.84),
+                (64, 304, 2.8, (212, 238, 255), 0.82),
+                (368, 308, 3.0, (255, 216, 242), 0.82),
+                (170, 474, 2.6, (230, 224, 255), 0.78),
+                (264, 472, 2.6, (255, 234, 204), 0.78),
+            )
+            for dx, dy, dr, col, ca in dots:
+                draw_star_dot(cv, dx, dy, dr, col[0], col[1], col[2], ca)
+        else:
+            hearts = (
+                (52, 108, 15.0, (255, 134, 194), 0.96),
+                (380, 112, 15.5, (255, 156, 208), 0.96),
+                (44, 360, 14.0, (255, 128, 188), 0.94),
+                (388, 356, 14.5, (255, 168, 212), 0.94),
+                (128, 454, 12.0, (255, 150, 200), 0.90),
+                (306, 452, 12.0, (255, 142, 194), 0.90),
+            )
+            for hx, hy, hs, col, ca in hearts:
+                draw_soft_heart(cv, hx, hy, hs, col[0], col[1], col[2], ca)
+            stars = (
+                (30, 236, 11.0, (255, 236, 194), 0.95),
+                (402, 234, 11.5, (255, 222, 244), 0.95),
+                (136, 64, 9.5, (255, 238, 202), 0.92),
+                (296, 64, 9.8, (255, 214, 238), 0.92),
+                (76, 430, 8.8, (255, 234, 204), 0.90),
+                (356, 430, 9.0, (255, 220, 246), 0.90),
+            )
+            for sx, sy, sr, col, ca in stars:
+                draw_four_point_star(cv, sx, sy, sr, col[0], col[1], col[2], ca)
+        write_png_rgba(os.path.join(OUT_IMG, fname), W, H, cv.to_rgba_bytes(), rgb_only=False)
 
 
 def bake_scrims():
-    """Smooth 1:1 native-size transparent->dark overlays (zero object-fit crop seam on Vela 5.0)."""
+    """Smooth 1:1 transparent->dark lower scrims so hero stays bright while text is razor-sharp."""
     W = 432
-    # Main bottom scrim (exact 432x260 rendered 1:1 at top=254) -> starts at pure alpha=0 below face
-    H = 260
+    H = 220
     buf = bytearray(W * H * 4)
     for y in range(H):
         t = y / float(H - 1)
-        if t < 0.34:
-            a = (smoothstep(0.0, 0.34, t) ** 1.35) * 0.62
-        elif t < 0.68:
-            a = lerp(0.62, 0.93, smoothstep(0.34, 0.68, t))
+        if t < 0.36:
+            a = (smoothstep(0.0, 0.36, t) ** 1.45) * 0.48
+        elif t < 0.72:
+            a = lerp(0.48, 0.88, smoothstep(0.36, 0.72, t))
         else:
-            a = lerp(0.93, 0.98, smoothstep(0.68, 1.0, t))
+            a = lerp(0.88, 0.96, smoothstep(0.72, 1.0, t))
         ab = int(clamp(a * 255.0, 0, 255))
         row = y * W * 4
         for x in range(W):
             o = row + x * 4
-            buf[o] = 5
-            buf[o + 1] = 5
-            buf[o + 2] = 13
-            buf[o + 3] = ab
+            buf[o], buf[o + 1], buf[o + 2], buf[o + 3] = 5, 5, 13, ab
     write_png_rgba(os.path.join(OUT_IMG, "scrim_bottom.png"), W, H, buf, rgb_only=False)
 
-    # Lighter bottom scrim behind idle dynamic slots (exact 432x150 rendered 1:1 at top=364)
     H2 = 150
     buf2 = bytearray(W * H2 * 4)
     for y in range(H2):
         t = y / float(H2 - 1)
-        a = (smoothstep(0.0, 1.0, t) ** 1.3) * 0.88
+        a = (smoothstep(0.0, 1.0, t) ** 1.35) * 0.84
         ab = int(clamp(a * 255.0, 0, 255))
         row = y * W * 4
         for x in range(W):
             o = row + x * 4
-            buf2[o] = 5
-            buf2[o + 1] = 5
-            buf2[o + 2] = 13
-            buf2[o + 3] = ab
+            buf2[o], buf2[o + 1], buf2[o + 2], buf2[o + 3] = 5, 5, 13, ab
     write_png_rgba(os.path.join(OUT_IMG, "scrim_slots.png"), W, H2, buf2, rgb_only=False)
 
 
 def bake_ui_accents():
-    # Sleek warm violet gradient reply pill (202x54, R=27)
     W, H, R = 202, 54, 27
     cv = Canvas(W, H, (0, 0, 0, 0))
     for py in range(H):
@@ -509,9 +644,7 @@ def bake_ui_accents():
             b = lerp(255.0, 232.0, t)
             if py < 16:
                 sh = ((1.0 - py / 16.0) ** 2) * 0.14
-                r = lerp(r, 255.0, sh)
-                g = lerp(g, 255.0, sh)
-                b = lerp(b, 255.0, sh)
+                r, g, b = lerp(r, 255.0, sh), lerp(g, 255.0, sh), lerp(b, 255.0, sh)
             cv.blend_px(px, py, r, g, b, cov)
             if -1.4 < d < 0.4:
                 bcov = cov * clamp(d + 1.4)
@@ -519,9 +652,263 @@ def bake_ui_accents():
     write_png_rgba(os.path.join(OUT_IMG, "btn_approve_grad.png"), W, H, cv.to_rgba_bytes(), rgb_only=False)
 
 
+def draw_music_note(cv, cx, cy, scale, cr, cg, cb, ca=0.92, beamed=False):
+    """Draw crisp anti-aliased glowing ♪ or ♫ musical note using analytical SDF."""
+    def draw_head(hx, hy, rx, ry):
+        pad = int(max(rx, ry) * 2.2) + 3
+        ang = -0.35
+        ca_a, sa_a = math.cos(ang), math.sin(ang)
+        for py in range(max(0, int(hy) - pad), min(cv.h, int(hy) + pad + 1)):
+            for px in range(max(0, int(hx) - pad), min(cv.w, int(hx) + pad + 1)):
+                dx = px + 0.5 - hx
+                dy = py + 0.5 - hy
+                ux = dx * ca_a - dy * sa_a
+                uy = dx * sa_a + dy * ca_a
+                d = math.hypot(ux / rx, uy / ry)
+                cov = clamp((1.0 - d) * min(rx, ry) + 0.5)
+                if cov > 0:
+                    cv.blend_px(px, py, cr, cg, cb, ca * cov)
+                elif d < 2.0:
+                    halo = math.exp(-((d - 1.0) ** 2) * 2.8) * 0.24
+                    cv.blend_px(px, py, cr, cg, cb, ca * halo)
+
+    def draw_seg(x0, y0, x1, y1, half_w):
+        xlo = max(0, int(min(x0, x1) - half_w - 4))
+        xhi = min(cv.w, int(max(x0, x1) + half_w + 5))
+        ylo = max(0, int(min(y0, y1) - half_w - 4))
+        yhi = min(cv.h, int(max(y0, y1) + half_w + 5))
+        vx, vy = x1 - x0, y1 - y0
+        l2 = max(1e-5, vx * vx + vy * vy)
+        for py in range(ylo, yhi):
+            for px in range(xlo, xhi):
+                t = clamp(((px + 0.5 - x0) * vx + (py + 0.5 - y0) * vy) / l2)
+                dist = math.hypot(px + 0.5 - (x0 + t * vx), py + 0.5 - (y0 + t * vy))
+                cov = clamp(half_w + 0.5 - dist)
+                if cov > 0:
+                    cv.blend_px(px, py, cr, cg, cb, ca * cov)
+                elif dist < half_w + 4.0:
+                    halo = math.exp(-((dist - half_w) ** 2) * 0.35) * 0.22
+                    cv.blend_px(px, py, cr, cg, cb, ca * halo)
+
+    rx, ry = 5.2 * scale, 3.8 * scale
+    stem_h = 20.0 * scale
+    hw = 1.45 * scale
+    if not beamed:
+        draw_head(cx, cy, rx, ry)
+        sx = cx + rx * 0.78
+        draw_seg(sx, cy, sx, cy - stem_h, hw)
+        # Elegant curved flag (2 segments)
+        draw_seg(sx, cy - stem_h, sx + 7.5 * scale, cy - stem_h + 4.2 * scale, hw * 1.15)
+        draw_seg(sx + 7.5 * scale, cy - stem_h + 4.2 * scale, sx + 5.8 * scale, cy - stem_h + 11.5 * scale, hw * 0.9)
+    else:
+        dx_pair = 13.5 * scale
+        draw_head(cx - dx_pair * 0.5, cy + 2.0 * scale, rx * 0.92, ry * 0.92)
+        draw_head(cx + dx_pair * 0.5, cy - 1.5 * scale, rx * 0.92, ry * 0.92)
+        sx1 = cx - dx_pair * 0.5 + rx * 0.72
+        sx2 = cx + dx_pair * 0.5 + rx * 0.72
+        top1 = cy + 2.0 * scale - stem_h
+        top2 = cy - 1.5 * scale - stem_h
+        draw_seg(sx1, cy + 2.0 * scale, sx1, top1, hw)
+        draw_seg(sx2, cy - 1.5 * scale, sx2, top2, hw)
+        draw_seg(sx1, top1, sx2, top2, hw * 1.55)
+
+
+def draw_snowflake(cv, cx, cy, r, cr, cg, cb, ca=0.88):
+    """Soft crystalline 6-arm glowing snowflake."""
+    pad = int(r * 1.6) + 3
+    for py in range(max(0, int(cy) - pad), min(cv.h, int(cy) + pad + 1)):
+        for px in range(max(0, int(cx) - pad), min(cv.w, int(cx) + pad + 1)):
+            dx = px + 0.5 - cx
+            dy = py + 0.5 - cy
+            dist = math.hypot(dx, dy)
+            if dist > r * 1.55:
+                continue
+            ang = math.atan2(dy, dx)
+            # Fold into 6-fold symmetry (pi/3)
+            sector = abs(((ang + math.pi) % (math.pi / 3.0)) - (math.pi / 6.0))
+            perp = dist * math.sin(sector)
+            arm_cov = clamp((0.85 + 0.05 * r) - perp) * clamp((r - dist) * 0.8 + 0.5)
+            core = math.exp(-(dist * dist) / max(1.5, (r * 0.38) ** 2)) * 0.85
+            halo = math.exp(-(dist * dist) / max(3.0, (r * 0.85) ** 2)) * 0.25
+            val = clamp(max(arm_cov * 0.82, core) + halo)
+            if val > 0.01:
+                cv.blend_px(px, py, cr, cg, cb, ca * val)
+
+
+def bake_symbiote_fx():
+    """Bake Phase 1 Cyber Symbiote procedural FX overlays + 6 luminous 56x56 stardust orbs."""
+    W, H = 432, 514
+
+    # 1. fx_music_notes.png (glowing neon notes framing Chuu-chuu, center face clear)
+    cv = Canvas(W, H, (0, 0, 0, 0))
+    notes = (
+        (56, 152, 1.15, (196, 181, 253), 0.94, True),
+        (370, 148, 1.05, (253, 224, 71), 0.92, False),
+        (44, 286, 0.95, (244, 114, 182), 0.90, False),
+        (382, 272, 1.12, (167, 139, 250), 0.94, True),
+        (82, 372, 0.85, (147, 197, 253), 0.86, False),
+        (348, 366, 0.90, (251, 191, 36), 0.88, False),
+        (132, 96, 0.78, (233, 213, 255), 0.82, False),
+        (304, 102, 0.82, (249, 168, 212), 0.84, True),
+    )
+    for nx, ny, sc, col, alpha, bm in notes:
+        draw_music_note(cv, nx, ny, sc, col[0], col[1], col[2], alpha, beamed=bm)
+    for sx, sy, sr, col, ca in (
+        (34, 212, 6.5, (254, 240, 138), 0.85),
+        (398, 216, 7.0, (216, 180, 254), 0.85),
+        (74, 114, 5.5, (191, 219, 254), 0.78),
+        (356, 326, 6.0, (251, 207, 232), 0.80),
+    ):
+        draw_four_point_star(cv, sx, sy, sr, col[0], col[1], col[2], ca)
+    write_png_rgba(os.path.join(OUT_IMG, "fx_music_notes.png"), W, H, cv.to_rgba_bytes(), rgb_only=False)
+
+    # 2. fx_weather_snow.png (gentle glowing snowfall, subtle center clearance)
+    cv = Canvas(W, H, (0, 0, 0, 0))
+    flakes = (
+        (48, 72, 8.5, 0.92), (124, 118, 5.5, 0.78), (318, 86, 7.8, 0.90), (386, 132, 6.2, 0.86),
+        (36, 196, 7.2, 0.88), (94, 238, 4.8, 0.72), (344, 212, 6.8, 0.84), (398, 256, 8.2, 0.90),
+        (54, 324, 6.6, 0.86), (112, 374, 5.0, 0.76), (322, 344, 5.4, 0.78), (376, 386, 7.6, 0.88),
+        (78, 442, 6.0, 0.80), (192, 54, 4.5, 0.66), (254, 70, 5.2, 0.70), (350, 444, 6.4, 0.82),
+        (166, 152, 3.8, 0.42), (280, 146, 4.0, 0.44), (218, 434, 4.8, 0.56),
+    )
+    for fx, fy, fr, fa in flakes:
+        draw_snowflake(cv, fx, fy, fr, 224, 240, 255, fa)
+    for dx, dy, dr, da in (
+        (26, 128, 2.5, 0.74), (72, 166, 2.2, 0.68), (146, 84, 2.0, 0.62), (288, 52, 2.4, 0.70),
+        (366, 178, 2.6, 0.78), (406, 324, 2.4, 0.74), (30, 388, 2.5, 0.74), (154, 458, 2.2, 0.66),
+        (292, 452, 2.3, 0.68), (392, 74, 2.1, 0.64), (86, 294, 2.0, 0.60), (346, 286, 2.2, 0.64),
+    ):
+        draw_star_dot(cv, dx, dy, dr, 232, 244, 255, da)
+    write_png_rgba(os.path.join(OUT_IMG, "fx_weather_snow.png"), W, H, cv.to_rgba_bytes(), rgb_only=False)
+
+    # 3. fx_weather_rain.png (fine slanted translucent starlight rain streaks)
+    cv = Canvas(W, H, (0, 0, 0, 0))
+    streaks = (
+        (42, 60, 46, 0.55), (96, 118, 52, 0.48), (168, 42, 40, 0.36), (274, 58, 44, 0.38),
+        (344, 96, 54, 0.52), (394, 68, 48, 0.56), (32, 210, 56, 0.56), (82, 276, 48, 0.46),
+        (356, 220, 52, 0.50), (402, 284, 56, 0.56), (56, 356, 50, 0.52), (124, 412, 44, 0.42),
+        (316, 370, 48, 0.46), (378, 408, 52, 0.52), (218, 426, 36, 0.32),
+    )
+    for sx, sy, slen, sa in streaks:
+        for step in range(slen):
+            t = step / float(max(1, slen - 1))
+            px = int(round(sx - t * slen * 0.24))
+            py = int(round(sy + t * slen))
+            a = sa * (t ** 1.2) * (1.0 - max(0.0, t - 0.85) * 5.0)
+            cv.blend_px(px, py, 166, 216, 255, a)
+            cv.blend_px(px + 1, py, 198, 232, 255, a * 0.55)
+    write_png_rgba(os.path.join(OUT_IMG, "fx_weather_rain.png"), W, H, cv.to_rgba_bytes(), rgb_only=False)
+
+    # 4. fx_weather_sun.png (half-res 216x257 soft warm sunbeams — 4x less RAM & file size)
+    HW, HH = W // 2, H // 2
+    cv = Canvas(HW, HH, (0, 0, 0, 0))
+    for py in range(HH):
+        for px in range(HW):
+            dx = px * 2.0 - 380.0
+            dy = py * 2.0 - 24.0
+            dist = math.hypot(dx, dy)
+            if dist > 430.0:
+                continue
+            ang = math.atan2(dy, dx)
+            ray = (0.5 + 0.5 * math.cos((ang - 2.32) * 7.0)) ** 3.2
+            falloff = math.exp(-(dist * dist) / (260.0 * 260.0))
+            glow = math.exp(-(dist * dist) / (125.0 * 125.0)) * 0.24
+            a = clamp(ray * falloff * 0.22 + glow, 0.0, 0.34)
+            if a > 0.005:
+                cv.blend_px(px, py, 255, 224, 152, a)
+    write_png_rgba(os.path.join(OUT_IMG, "fx_weather_sun.png"), HW, HH, cv.to_rgba_bytes(), rgb_only=False)
+
+    # 5. fx_fog_light.png & fx_fog_heavy.png (half-res 216x257 frosted misty glass around R=66 bezel)
+    for fname, max_a, reach in (("fx_fog_light.png", 0.44, 72.0), ("fx_fog_heavy.png", 0.72, 128.0)):
+        cv = Canvas(HW, HH, (0, 0, 0, 0))
+        for py in range(HH):
+            for px in range(HW):
+                fxp = px * 2.0 + 1.0
+                fyp = py * 2.0 + 1.0
+                d_edge = -sdf_rrect(fxp, fyp, 2, 2, W - 4, H - 4, 66)
+                if d_edge < 0.0 or d_edge > reach:
+                    continue
+                t = 1.0 - (d_edge / reach)
+                wisp = 0.82 + 0.18 * math.sin(fxp * 0.032 + fyp * 0.021) * math.cos(fyp * 0.028 - fxp * 0.017)
+                a = (t ** 1.75) * max_a * wisp
+                if a > 0.004:
+                    cv.blend_px(px, py, 214, 224, 248, a)
+        if "heavy" in fname:
+            for bx, by, br, ba in (
+                (22, 59, 4.5, 0.22), (194, 67, 5.2, 0.24), (18, 143, 5.5, 0.24),
+                (197, 147, 4.8, 0.22), (38, 204, 5.0, 0.20), (178, 206, 4.5, 0.20),
+            ):
+                draw_star_dot(cv, bx, by, br, 232, 240, 255, ba)
+        write_png_rgba(os.path.join(OUT_IMG, fname), HW, HH, cv.to_rgba_bytes(), rgb_only=False)
+
+    # 6. fx_firework.png (multi-color celebratory starburst fireworks for wake/orb burst)
+    cv = Canvas(W, H, (0, 0, 0, 0))
+    bursts = (
+        (68, 122, 18.0, (253, 224, 71), 0.96),
+        (364, 126, 19.0, (244, 114, 182), 0.96),
+        (46, 268, 15.0, (103, 232, 249), 0.94),
+        (386, 264, 16.0, (196, 181, 253), 0.94),
+        (98, 404, 16.0, (110, 231, 183), 0.92),
+        (334, 402, 17.0, (251, 191, 36), 0.92),
+        (164, 72, 12.0, (216, 180, 254), 0.90),
+        (268, 74, 12.5, (254, 240, 138), 0.90),
+    )
+    for bx, by, br, col, ba in bursts:
+        draw_four_point_star(cv, bx, by, br, col[0], col[1], col[2], ba)
+        # Radiating mini sparks around each firework burst
+        for k in range(6):
+            ang = k * (math.pi / 3.0) + 0.28
+            sx = bx + math.cos(ang) * (br * 1.45)
+            sy = by + math.sin(ang) * (br * 1.45)
+            draw_star_dot(cv, sx, sy, 2.4, col[0], col[1], col[2], ba * 0.85)
+    write_png_rgba(os.path.join(OUT_IMG, "fx_firework.png"), W, H, cv.to_rgba_bytes(), rgb_only=False)
+
+    # 7. Six 56x56 luminous stardust orbs
+    orb_specs = (
+        ("orb_craft.png", (192, 132, 252), (243, 232, 255)),
+        ("orb_rest.png", (56, 189, 248), (224, 242, 254)),
+        ("orb_vital.png", (52, 211, 153), (209, 250, 229)),
+        ("orb_spark.png", (251, 191, 36), (254, 249, 195)),
+        ("orb_parcel.png", (251, 146, 60), (255, 237, 213)),
+        ("orb_lore.png", (244, 114, 182), (252, 231, 243)),
+    )
+    OSZ = 56
+    for fname, base_col, core_col in orb_specs:
+        cv = Canvas(OSZ, OSZ, (0, 0, 0, 0))
+        cx, cy = OSZ * 0.5, OSZ * 0.5
+        for py in range(OSZ):
+            for px in range(OSZ):
+                dist = math.hypot(px + 0.5 - cx, py + 0.5 - cy)
+                if dist > 27.5:
+                    continue
+                # Outer soft aura
+                if dist >= 19.5:
+                    halo = math.exp(-((dist - 19.5) ** 2) / 18.0) * 0.42
+                    cv.blend_px(px, py, base_col[0], base_col[1], base_col[2], halo)
+                else:
+                    # Translucent crystal orb body + specular rim
+                    t = dist / 19.5
+                    body_a = lerp(0.55, 0.24, t)
+                    cv.blend_px(px, py, base_col[0], base_col[1], base_col[2], body_a)
+                    # Crisp luminous glass rim
+                    rim = math.exp(-((dist - 18.2) ** 2) / 1.8) * 0.88
+                    cv.blend_px(px, py, core_col[0], core_col[1], core_col[2], rim)
+                    # Upper-left glass highlight crescent
+                    hd = math.hypot(px + 0.5 - (cx - 6.0), py + 0.5 - (cy - 6.5))
+                    if hd < 8.5:
+                        hi = math.exp(-(hd * hd) / 16.0) * 0.48
+                        cv.blend_px(px, py, 255, 255, 255, hi)
+        # Radiant 4-point star inside orb
+        draw_four_point_star(cv, cx, cy, 10.5, core_col[0], core_col[1], core_col[2], 0.96)
+        write_png_rgba(os.path.join(OUT_IMG, fname), OSZ, OSZ, cv.to_rgba_bytes(), rgb_only=False)
+
+
 def bake_sprites():
-    for name in ("watchface", "happy", "sleepy", "care", "poke_shy", "poke_pout"):
-        sw, sh, sbuf = read_png_rgba(os.path.join(SRC_ASSETS, f"{name}.png"))
+    for name in ("watchface", "happy", "sleepy", "care", "stretch", "hungry", "poke_shy", "poke_pout", "music", "study", "cold"):
+        src_p = os.path.join(SRC_ASSETS, f"{name}.png")
+        if not os.path.exists(src_p):
+            continue
+        sw, sh, sbuf = read_png_rgba(src_p)
         bot_y = sh - 1
         while bot_y > 0:
             if any(sbuf[(bot_y * sw + x) * 4 + 3] > 20 for x in range(sw)):
@@ -540,6 +927,27 @@ def bake_sprites():
         lit = add_starlight_rim_glow(sz, sz, aligned, glow_r=5.0, glow_alpha=0.28, rim_r=1.2)
         write_png_rgba(os.path.join(OUT_IMG, f"hero_{name}.png"), sz, sz, lit)
 
+    # Bake 1:1 area-antialiased mini avatars (64x64 & 128x128) for Screen 2 Q&A to avoid Vela nearest-neighbor jaggedness
+    qa_minis = (
+        ("qa_care.png", "care", 64),
+        ("qa_sleepy.png", "sleepy", 64),
+        ("qa_hungry.png", "hungry", 64),
+        ("qa_study.png", "study", 64),
+        ("qa_music.png", "music", 64),
+        ("qa_shy.png", "poke_shy", 64),
+        ("qa_rest_happy.png", "happy", 128),
+    )
+    for out_fn, src_key, msz in qa_minis:
+        src_p = os.path.join(SRC_ASSETS, f"{src_key}.png")
+        if not os.path.exists(src_p):
+            continue
+        sw, sh, sbuf = read_png_rgba(src_p)
+        mscaled = resize_area_rgba(sw, sh, sbuf, msz, msz)
+        mscaled = enhance_anime_contrast(msz, msz, mscaled, contrast=1.10, sat=1.08, lift_dark=0.04)
+        mscaled = unsharp_mask_rgba(msz, msz, mscaled, amount=0.45)
+        mlit = add_starlight_rim_glow(msz, msz, mscaled, glow_r=2.4, glow_alpha=0.26, rim_r=0.9)
+        write_png_rgba(os.path.join(OUT_IMG, out_fn), msz, msz, mlit)
+
 
 def prune_obsolete_images():
     obsolete = (
@@ -554,8 +962,6 @@ def prune_obsolete_images():
         "ic_heart.png",
         "ic_step.png",
         "ic_water.png",
-        "hero_hungry.png",
-        "hero_stretch.png",
         "mini_happy.png",
         "mini_care.png",
         "mini_poke_shy.png",
@@ -572,8 +978,10 @@ def prune_obsolete_images():
 if __name__ == "__main__":
     prune_obsolete_images()
     bake_backgrounds()
+    bake_fullscreen_fx()
+    bake_symbiote_fx()
     bake_scrims()
     bake_ui_accents()
     bake_sprites()
     tot = sum(os.path.getsize(os.path.join(OUT_IMG, fn)) for fn in os.listdir(OUT_IMG))
-    print(f"Baked v0.7.0 Giant-Character Zero-Box Starlight assets! Total: {tot / 1024:.1f} KB")
+    print(f"Baked v0.16.0 Project Symbiote 3-Screen assets! Total: {tot / 1024:.1f} KB")

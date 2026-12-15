@@ -1,185 +1,541 @@
 <template>
   <div class="page-root">
-    <!-- 全屏无界星海 AMOLED 背景（零卡片盒） -->
-    <image class="bg-layer" src="{{bgSrc}}"></image>
-
-    <!-- 顶部无框极轻状态栏：左电量点 + 右日期（提议态显示时间） -->
-    <div class="top-micro" onclick="onRefreshPad">
-      <div class="tm-batt">
-        <div class="tm-dot"></div>
-        <text class="tm-batt-txt">{{batteryPct}}%</text>
-      </div>
-      <text class="tm-right">{{hasProposal ? (hourStr + ':' + minStr) : (dateStr + ' ' + weekdayStr)}}</text>
-    </div>
-
-    <!-- ======================================================
-         态 1：顺口提议态 -> 超大居中立绘 + 丝滑暗幕 + 零对话框台词 + 轻回应
-         ====================================================== -->
-    <image
-      class="prop-hero"
-      if="{{hasProposal}}"
-      src="{{propHeroSrc}}"
-      onclick="onPokePeek"
-    ></image>
-
-    <image class="scrim-prop" if="{{hasProposal}}" src="/common/img/scrim_bottom.png"></image>
-
-    <div class="prop-voice" if="{{hasProposal}}">
-      <text class="prop-title">{{propTitle}}</text>
-      <text class="prop-summary" if="{{propSummary !== ''}}">{{propSummary}}</text>
-    </div>
-
-    <div class="reply-row" if="{{hasProposal}}">
-      <div class="reply-no" onclick="onTapReject">
-        <text class="reply-no-txt">{{rejectLabel}}</text>
-      </div>
-      <div class="reply-yes-wrap" onclick="onTapApprove">
-        <image class="reply-yes-bg" src="/common/img/btn_approve_grad.png"></image>
-        <text class="reply-yes-txt">{{approveLabel}}</text>
-      </div>
-    </div>
-
-    <!-- ======================================================
-         态 2：自由情感表达 & 静谧陪伴态（零对话框、无钟点硬编码台词）
-         ====================================================== -->
-    <div
-      class="{{activeVoice !== '' ? (slotCount > 0 ? 'clock-compact-slots' : 'clock-compact') : (slotCount > 0 ? 'clock-mid' : 'clock-large')}}"
-      if="{{!hasProposal}}"
-      onclick="onRefreshPad"
+    <swiper
+      id="pager"
+      class="pager"
+      index="{{pageIdx}}"
+      indicator="false"
+      loop="false"
+      enableswipe="{{!hasProposal && confirmSlot === null}}"
+      onchange="onPageChange"
     >
-      <div class="clock-row">
-        <text class="{{activeVoice !== '' ? 'clock-hh-sm' : 'clock-hh-lg'}}">{{hourStr}}</text>
-        <text class="{{activeVoice !== '' ? (colonDim ? 'clock-col-sm-dim' : 'clock-col-sm') : (colonDim ? 'clock-col-lg-dim' : 'clock-col-lg')}}">:</text>
-        <text class="{{activeVoice !== '' ? 'clock-mm-sm' : 'clock-mm-lg'}}">{{minStr}}</text>
-      </div>
-    </div>
+      <!-- ======================================================
+           第 1 屏：实时生活同频活世界 & 拍板绝对优先主屏
+           ====================================================== -->
+      <div class="page-slide">
+        <!-- L0: 静态星海/天气底图 -->
+        <image class="full-layer" src="{{bgSrc}}" onclick="onTapStage"></image>
 
-    <!-- 超大居中主角立绘（表情完全由 watch/服务端 mood 动态驱动，点击可互动） -->
-    <image
-      class="{{activeVoice !== '' ? (slotCount > 0 ? 'hero-expr-slots' : 'hero-expr-free') : (slotCount > 0 ? 'hero-quiet-slots' : 'hero-quiet-free')}}"
-      if="{{!hasProposal}}"
-      src="{{heroSrc}}"
-      onclick="onPokeHero"
-    ></image>
+        <!-- L1: 静态环境/音乐叠层（零全屏位图位移动画，释放 Vela 2D 合成带宽） -->
+        <image
+          class="full-layer"
+          if="{{!hasProposal && pageIdx === 0}}"
+          src="{{worldFxSrc}}"
+          onclick="onTapStage"
+        ></image>
 
-    <!-- 底部丝滑暗幕：有自由台词时托起柔和无框文字，有动态槽时柔和衔接衣摆 -->
-    <image
-      class="{{slotCount > 0 ? 'scrim-expr-slots' : 'scrim-expr-free'}}"
-      if="{{!hasProposal && activeVoice !== ''}}"
-      src="/common/img/scrim_bottom.png"
-      onclick="onPokeHero"
-    ></image>
-    <image
-      class="scrim-slots"
-      if="{{!hasProposal && activeVoice === '' && slotCount > 0}}"
-      src="/common/img/scrim_slots.png"
-      onclick="onPokeHero"
-    ></image>
+        <!-- L5-A: 全屏柔光微闪（仅瞬态互动时显示，1240ms 自动复位） -->
+        <div
+          class="{{tapFlashClass}}"
+          show="{{fxVisible}}"
+          style="background-color: {{tapTintColor}};"
+          onclick="onTapStage"
+        ></div>
+        <image
+          class="{{tapWaveClass}}"
+          show="{{fxVisible}}"
+          src="{{tapFxSrc}}"
+          onclick="onTapStage"
+        ></image>
+        <image
+          class="{{tapRiseClass}}"
+          show="{{fxVisible}}"
+          src="{{tapRiseSrc}}"
+          onclick="onTapStage"
+        ></image>
 
-    <!-- 零对话框自然说话区（watch 自由表达或点戳接话，0 槽时下方彻底纯净留白） -->
-    <div
-      class="{{slotCount > 0 ? 'voice-box-slots' : 'voice-box-free'}}"
-      if="{{!hasProposal && activeVoice !== ''}}"
-      onclick="onPokeHero"
-    >
-      <text class="{{slotCount > 0 ? 'voice-txt-slots' : 'voice-txt-free'}}">{{activeVoice}}</text>
-    </div>
-
-    <!-- 底部极轻动态槽（扁平结构 + show，确保动态 0->2 切槽 100% 渲染） -->
-    <div class="slots-bar-single" show="{{!hasProposal && slotCount === 1}}">
-      <div class="slot-single-btn" onclick="onTapSlot0">
-        <text class="slot-btn-txt">{{slot0Label}}</text>
-      </div>
-    </div>
-
-    <div class="slots-bar-dual" show="{{!hasProposal && slotCount === 2}}">
-      <div class="slot-dual-btn" onclick="onTapSlot0">
-        <text class="slot-btn-txt">{{slot0Label}}</text>
-      </div>
-      <div class="slot-dual-btn" onclick="onTapSlot1">
-        <text class="slot-btn-txt">{{slot1Label}}</text>
-      </div>
-    </div>
-
-    <!-- ======================================================
-         态 3：动态槽轻声确认层（零弹窗卡片盒，大立绘自然轻问）
-         ====================================================== -->
-    <div class="confirm-veil" if="{{confirmSlot !== null}}" onclick="onCancelConfirm">
-      <image class="confirm-hero" src="/common/img/hero_care.png" onclick="onNoop"></image>
-      <div class="confirm-voice" onclick="onNoop">
-        <text class="confirm-q">要我帮你「{{confirmSlot.label}}」吗？</text>
-        <text class="confirm-sub">点头我就悄悄去弄好~</text>
-      </div>
-      <div class="reply-row" onclick="onNoop">
-        <div class="reply-no" onclick="onCancelConfirm">
-          <text class="reply-no-txt">先不用</text>
+        <!-- 态 1：拍板绝对优先态 -->
+        <image
+          class="{{propHeroClass}}"
+          if="{{hasProposal}}"
+          src="{{propHeroSrc}}"
+          onclick="onPokePeek"
+        ></image>
+        <image class="scrim-prop" if="{{hasProposal}}" src="/common/img/scrim_bottom.png"></image>
+        <div class="prop-voice" if="{{hasProposal}}">
+          <text class="prop-title">{{propTitle}}</text>
+          <text class="prop-summary" if="{{propSummary !== ''}}">{{propSummary}}</text>
         </div>
-        <div class="reply-yes-wrap" onclick="onConfirmSlot">
-          <image class="reply-yes-bg" src="/common/img/btn_approve_grad.png"></image>
-          <text class="reply-yes-txt">嗯，好呀</text>
+        <div class="reply-row" if="{{hasProposal}}">
+          <div class="reply-no" onclick="onTapReject">
+            <text class="reply-no-txt">{{rejectLabel}}</text>
+          </div>
+          <div class="reply-yes-wrap" onclick="onTapApprove">
+            <image class="reply-yes-bg" src="/common/img/btn_approve_grad.png"></image>
+            <text class="reply-yes-txt">{{approveLabel}}</text>
+          </div>
+        </div>
+
+        <!-- 态 2：实时生活同频世界 -->
+        <div
+          class="{{slotCount > 0 ? 'clock-slots' : 'clock-free'}}"
+          if="{{!hasProposal}}"
+          onclick="onRefreshPad"
+        >
+          <div class="clock-row">
+            <text class="{{slotCount > 0 ? 'clock-hh-sm' : 'clock-hh-lg'}}">{{hourStr}}</text>
+            <text class="{{slotCount > 0 ? 'clock-col-sm' : 'clock-col-lg'}}">:</text>
+            <text class="{{slotCount > 0 ? 'clock-mm-sm' : 'clock-mm-lg'}}">{{minStr}}</text>
+          </div>
+        </div>
+
+        <!-- L2: 啾啾角色主体立绘（含戴耳机摇摆、犯困、开心等全态） -->
+        <image
+          class="{{heroClass}}"
+          if="{{!hasProposal}}"
+          src="{{heroSrc}}"
+          onclick="onPokeHero"
+        ></image>
+
+        <!-- L4: 久坐起雾玻璃覆层（严守 HLT-001：仅 fresh 且久坐才起雾） -->
+        <image
+          class="full-layer"
+          if="{{!hasProposal && confirmSlot === null && fogLevel > 0}}"
+          src="{{fogLevel >= 2 ? '/common/img/fx_fog_heavy.png' : '/common/img/fx_fog_light.png'}}"
+          onclick="onPokeHero"
+        ></image>
+
+        <!-- L3: 真实人生掉落「星砂球」（最多 3 枚，安全四角轨道绝不挡脸） -->
+        <div
+          class="orb-slot-0"
+          if="{{!hasProposal && confirmSlot === null && orb0Visible}}"
+          onclick="onCollectOrb0"
+        >
+          <image class="orb-img" src="{{orb0Img}}"></image>
+          <text class="orb-lbl">{{orb0Label}}</text>
+        </div>
+        <div
+          class="orb-slot-1"
+          if="{{!hasProposal && confirmSlot === null && orb1Visible}}"
+          onclick="onCollectOrb1"
+        >
+          <image class="orb-img" src="{{orb1Img}}"></image>
+          <text class="orb-lbl">{{orb1Label}}</text>
+        </div>
+        <div
+          class="orb-slot-2"
+          if="{{!hasProposal && confirmSlot === null && orb2Visible}}"
+          onclick="onCollectOrb2"
+        >
+          <image class="orb-img" src="{{orb2Img}}"></image>
+          <text class="orb-lbl">{{orb2Label}}</text>
+        </div>
+
+        <!-- 底部无框暗角、实时滚歌词与轻语 -->
+        <image
+          class="scrim-voice"
+          if="{{!hasProposal && (activeVoice !== '' || showLyricStage)}}"
+          src="/common/img/scrim_bottom.png"
+          onclick="onPokeHero"
+        ></image>
+        <image
+          class="scrim-slots"
+          if="{{!hasProposal && !showLyricStage && activeVoice === '' && slotCount > 0}}"
+          src="/common/img/scrim_slots.png"
+          onclick="onPokeHero"
+        ></image>
+
+        <!-- 实时同步双行滚歌词（听歌态绝对优先于常规天气提醒） -->
+        <div
+          class="{{slotCount > 0 ? 'lyric-box-slots' : 'lyric-box-free'}}"
+          if="{{!hasProposal && showLyricStage}}"
+          onclick="onNudgeLyric"
+        >
+          <text class="lyric-cur">{{lyricCur}}</text>
+          <text class="lyric-next" if="{{lyricNext !== ''}}">{{lyricNext}}</text>
+        </div>
+
+        <div
+          class="{{slotCount > 0 ? 'voice-box-slots' : 'voice-box-free'}}"
+          if="{{!hasProposal && !showLyricStage && activeVoice !== ''}}"
+          onclick="onPokeHero"
+        >
+          <text class="{{slotCount > 0 ? 'voice-txt-slots' : 'voice-txt-free'}}">{{activeVoice}}</text>
+        </div>
+
+        <div class="slots-bar-single" show="{{!hasProposal && slotCount === 1}}">
+          <div class="slot-single-btn" onclick="onTapSlot0">
+            <text class="slot-btn-txt">{{slot0Label}}</text>
+          </div>
+        </div>
+
+        <div class="slots-bar-dual" show="{{!hasProposal && slotCount === 2}}">
+          <div class="slot-dual-btn" onclick="onTapSlot0">
+            <text class="slot-btn-txt">{{slot0Label}}</text>
+          </div>
+          <div class="slot-dual-btn" onclick="onTapSlot1">
+            <text class="slot-btn-txt">{{slot1Label}}</text>
+          </div>
+        </div>
+
+        <!-- L6: 顶部无框状态栏（实时世界徽章 / 情绪胶囊） -->
+        <div class="top-micro">
+          <div class="tm-batt" onclick="onRefreshPad">
+            <div class="tm-dot"></div>
+            <text class="tm-batt-txt">{{batteryPct}}%</text>
+          </div>
+
+          <div class="mood-pill" if="{{!hasProposal}}" onclick="onTapTopPill">
+            <div class="mood-dot" style="background-color: {{topPillDotColor}};"></div>
+            <text class="mood-txt">{{topPillLabel}}</text>
+          </div>
+
+          <text class="prop-whisper-top" if="{{hasProposal && toastMsg !== ''}}">{{toastMsg}}</text>
+
+          <text class="tm-right" onclick="onRefreshPad">{{hasProposal ? (hourStr + ':' + minStr) : (dateStr + ' ' + weekdayStr)}}</text>
+        </div>
+
+        <!-- 态 3：防误触确认层 -->
+        <div class="confirm-veil" if="{{confirmSlot !== null}}" onclick="onCancelConfirm">
+          <image class="full-layer" src="/common/img/bg_star_blush.png" onclick="onNoop"></image>
+          <image class="fx-ambient" src="/common/img/fx_ambient_stars.png" onclick="onNoop"></image>
+          <image class="confirm-hero" src="/common/img/hero_care.png" onclick="onNoop"></image>
+          <div class="confirm-voice" onclick="onNoop">
+            <text class="confirm-q">要我帮你「{{confirmSlot.label}}」吗？</text>
+            <text class="confirm-sub">点头我就悄悄去弄好~</text>
+          </div>
+          <div class="reply-row" onclick="onNoop">
+            <div class="reply-no" onclick="onCancelConfirm">
+              <text class="reply-no-txt">先不用</text>
+            </div>
+            <div class="reply-yes-wrap" onclick="onConfirmSlot">
+              <image class="reply-yes-bg" src="/common/img/btn_approve_grad.png"></image>
+              <text class="reply-yes-txt">嗯，好呀</text>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
 
-    <!-- 0ms 自然口语轻反馈 -->
-    <div class="toast-bar" if="{{toastMsg !== ''}}">
-      <text class="toast-txt">{{toastMsg}}</text>
+      <!-- ======================================================
+           第 2 屏：啾啾想懂你（零打字 Yes / 不清楚 / No 生活好奇问答）
+           ====================================================== -->
+      <div class="page-slide slide-qa">
+
+        <div class="sub-header">
+          <text class="sub-title">啾啾想懂你</text>
+          <div class="fresh-pill" onclick="onRefreshAll">
+            <div class="fresh-dot" style="background-color: {{hasQaCard ? '#c084fc' : '#34d399'}};"></div>
+            <text class="fresh-txt">{{qaQueueBadge}}</text>
+          </div>
+        </div>
+
+        <!-- 有待问小好奇时：1:1 高清头像 + 气泡发问 + 三选一按钮 -->
+        <div class="qa-hero-row" if="{{hasQaCard}}" onclick="onRefreshAll">
+          <image class="qa-avatar" src="{{curQaAvatarSrc}}"></image>
+          <div class="qa-meta-col">
+            <div class="qa-meta-top">
+              <div
+                class="qa-tag-pill"
+                style="background-color: {{curQaToneBg}}; border-color: {{curQaToneColor}};"
+              >
+                <text class="qa-tag-txt" style="color: {{curQaToneColor}};">{{curQaTag}}</text>
+              </div>
+              <text class="qa-progress">{{curQaProgress}}</text>
+            </div>
+            <text class="qa-ctx-txt">{{curQaContext}}</text>
+          </div>
+        </div>
+
+        <div class="qa-bubble-card" if="{{hasQaCard}}">
+          <text class="qa-question-txt">{{curQaQuestion}}</text>
+        </div>
+
+        <div class="qa-btn-row" if="{{hasQaCard}}">
+          <div class="qa-btn-no" onclick="onQaNo">
+            <text class="qa-title-no">不是</text>
+            <text class="qa-sub-no">记偏啦</text>
+          </div>
+
+          <div class="qa-btn-unsure" onclick="onQaUnsure">
+            <text class="qa-title-unsure">不清楚</text>
+            <text class="qa-sub-unsure">看情况</text>
+          </div>
+
+          <div class="qa-btn-yes" onclick="onQaYes">
+            <text class="qa-title-yes">是的</text>
+            <text class="qa-sub-yes">猜对啦</text>
+          </div>
+        </div>
+
+        <!-- 今日小好奇全部答完时的温柔休息态 -->
+        <div class="qa-rest-card" if="{{!hasQaCard}}" onclick="onRefreshAll">
+          <image class="qa-rest-img" src="/common/img/qa_rest_happy.png"></image>
+          <text class="qa-rest-title">今天的小好奇都聊完啦~</text>
+          <text class="qa-rest-sub">累计已帮啾啾印证 {{qaAnsweredTotal}} 个细节</text>
+          <text class="qa-rest-hint">今晚复盘消化进记忆，明天再攒新的~</text>
+        </div>
+
+        <div class="qa-rest-btn-wrap" if="{{!hasQaCard}}" onclick="onRefreshAll">
+          <div class="empty-refresh-btn">
+            <text class="empty-refresh-txt">看看有没有新问题</text>
+          </div>
+        </div>
+
+        <text class="deck-feedback">{{qaFeedbackLine}}</text>
+      </div>
+
+      <!-- ======================================================
+           第 3 屏：她眼中的你（纯深空紫底色，认知成长记忆馆）
+           ====================================================== -->
+      <div class="page-slide slide-memory">
+
+        <div class="sub-header">
+          <text class="sub-title">她眼中的你</text>
+          <div class="fresh-pill" onclick="onRefreshAll">
+            <div class="mood-dot" style="background-color: #c084fc;"></div>
+            <text class="fresh-txt">相识第 {{daysTogether}} 天</text>
+          </div>
+        </div>
+
+        <!-- 羁绊星砂 + 认知规模总览卡 -->
+        <div class="growth-hero-card" onclick="onRefreshAll">
+          <div class="bond-top-row">
+            <text class="bond-lv-txt">Lv.{{bondLevel}} {{bondTitle}}</text>
+            <text class="bond-pts-txt">★ {{stardustTotal}} / {{nextLevelStardust}}</text>
+          </div>
+          <div class="bond-bar-track">
+            <div class="bond-bar-fill" style="width: {{bondBarWidth}}px;"></div>
+          </div>
+          <div class="cog-chips-row">
+            <text class="cog-chip">{{memRulesCount}} 条默契</text>
+            <text class="cog-sep">·</text>
+            <text class="cog-chip">{{memCasesCount}} 个判例</text>
+            <text class="cog-sep">·</text>
+            <text class="cog-chip">已懂 {{qaAnsweredTotal}} 题</text>
+          </div>
+          <text class="taste-txt">记得你：{{memTasteLine}}</text>
+        </div>
+
+        <!-- 可翻阅「她学到的事」认知里程碑卡 -->
+        <div class="milestone-card" if="{{hasMilestone}}" onclick="onNextMilestone">
+          <div class="ms-top">
+            <div class="ms-left">
+              <div class="ms-date-pill">
+                <text class="ms-date-txt">{{msDate}}</text>
+              </div>
+              <div class="ms-tag-pill">
+                <text class="ms-tag-txt">{{msTag}}</text>
+              </div>
+            </div>
+            <text class="ms-idx">进化 {{msIdxLabel}} ></text>
+          </div>
+          <text class="ms-lesson">{{msLesson}}</text>
+        </div>
+
+        <div class="milestone-card" if="{{!hasMilestone}}" onclick="onRefreshAll">
+          <text class="ms-empty-title">正在记录你们的新默契~</text>
+          <text class="ms-lesson">{{memDreamNote}}</text>
+        </div>
+
+        <!-- 底部生活足迹与微徽章 -->
+        <div class="memory-foot-strip" onclick="onRefreshAll">
+          <text class="foot-vital-txt">{{journalVitalLine}}</text>
+          <div class="foot-badge-row">
+            <text class="badge-strip-lbl">徽章 {{badgesUnlocked}}/{{badgesTotal}}</text>
+            <div class="badge-chip" if="{{badge0 !== ''}}">
+              <text class="badge-chip-txt">{{badge0}}</text>
+            </div>
+            <div class="badge-chip" if="{{badge1 !== ''}}">
+              <text class="badge-chip-txt">{{badge1}}</text>
+            </div>
+            <div class="badge-chip" if="{{badge2 !== ''}}">
+              <text class="badge-chip-txt">{{badge2}}</text>
+            </div>
+            <text class="badge-empty-txt" if="{{badge0 === ''}}">{{memDreamNote}}</text>
+          </div>
+        </div>
+
+        <text class="sub-hint">{{journalStatusLine}}</text>
+      </div>
+    </swiper>
+
+    <!-- 底部极简 3 页指示点（拍板/确认态自动隐藏） -->
+    <div class="page-dots" if="{{!hasProposal && confirmSlot === null}}">
+      <div class="{{pageIdx === 0 ? 'pdot-active' : 'pdot'}}"></div>
+      <div class="{{pageIdx === 1 ? 'pdot-active' : 'pdot'}}"></div>
+      <div class="{{pageIdx === 2 ? 'pdot-active' : 'pdot'}}"></div>
     </div>
   </div>
 </template>
 
 <script>
 import battery from '@system.battery'
+import brightness from '@system.brightness'
 import fetch from '@system.fetch'
+import sensor from '@system.sensor'
 import storage from '@system.storage'
 import vibrator from '@system.vibrator'
 import { API_BASE, WRIST_TOKEN } from '../../common/local_secret'
 
 const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const WRIST_VER = '0.16.0'
+const AWAKE_NORMAL_MS = 120000
+const AWAKE_MUSIC_MS = 300000
 const CACHE_KEY = 'akashic_pad_cache_v1'
+const WORLD_CACHE_KEY = 'akashic_world_cache_v2'
+const MIND_CACHE_KEY = 'akashic_mind_cache_v2'
+const MOOD_CACHE_KEY = 'akashic_ambient_mood_v1'
 
 const ASSETS = {
   bg_idle: '/common/img/bg_star_idle.png',
+  bg_warm: '/common/img/bg_star_warm.png',
+  bg_blush: '/common/img/bg_star_blush.png',
   bg_night: '/common/img/bg_star_night.png',
   bg_prop: '/common/img/bg_star_prop.png',
+  fx_star: '/common/img/fx_tap_wave.png',
+  fx_warm: '/common/img/fx_tap_warm.png',
+  fx_firework: '/common/img/fx_firework.png',
+  rise_star: '/common/img/fx_rise_star.png',
+  rise_warm: '/common/img/fx_rise_warm.png',
+  wx_stars: '/common/img/fx_ambient_stars.png',
+  wx_snow: '/common/img/fx_weather_snow.png',
+  wx_rain: '/common/img/fx_weather_rain.png',
+  wx_sun: '/common/img/fx_weather_sun.png',
+  wx_music: '/common/img/fx_music_notes.png',
   calm: '/common/img/hero_watchface.png',
   happy: '/common/img/hero_happy.png',
   care: '/common/img/hero_care.png',
   sleepy: '/common/img/hero_sleepy.png',
   shy: '/common/img/hero_poke_shy.png',
-  pout: '/common/img/hero_poke_pout.png'
+  pout: '/common/img/hero_poke_pout.png',
+  salute: '/common/img/hero_stretch.png',
+  hungry: '/common/img/hero_hungry.png',
+  music: '/common/img/hero_music.png',
+  study: '/common/img/hero_study.png',
+  cold: '/common/img/hero_cold.png'
 }
 
+const QA_AVATAR_MAP = {
+  care: '/common/img/qa_care.png',
+  sleepy: '/common/img/qa_sleepy.png',
+  cold: '/common/img/qa_sleepy.png',
+  hungry: '/common/img/qa_hungry.png',
+  study: '/common/img/qa_study.png',
+  salute: '/common/img/qa_study.png',
+  music: '/common/img/qa_music.png',
+  shy: '/common/img/qa_shy.png',
+  pout: '/common/img/qa_shy.png',
+  happy: '/common/img/qa_care.png',
+  calm: '/common/img/qa_care.png'
+}
+
+const ORB_IMG_MAP = {
+  craft: '/common/img/orb_craft.png',
+  rest: '/common/img/orb_rest.png',
+  vital: '/common/img/orb_vital.png',
+  spark: '/common/img/orb_spark.png',
+  parcel: '/common/img/orb_parcel.png',
+  lore: '/common/img/orb_lore.png'
+}
+
+const MOOD_META = {
+  calm:   { sprite: 'calm',   bg: 'bg_idle',  fx: 'fx_star', rise: 'rise_star', tint: 'rgba(156, 132, 255, 0.14)', label: '星海发呆', dot: '#c4b5fd', motion: 'soft' },
+  happy:  { sprite: 'happy',  bg: 'bg_warm',  fx: 'fx_star', rise: 'rise_star', tint: 'rgba(246, 200, 122, 0.16)', label: '心情超好', dot: '#fde68a', motion: 'happy' },
+  care:   { sprite: 'care',   bg: 'bg_blush', fx: 'fx_warm', rise: 'rise_warm', tint: 'rgba(255, 138, 198, 0.18)', label: '暖洋洋',   dot: '#f9a8d4', motion: 'soft' },
+  shy:    { sprite: 'shy',    bg: 'bg_blush', fx: 'fx_warm', rise: 'rise_warm', tint: 'rgba(255, 152, 212, 0.19)', label: '有点害羞', dot: '#fbcfe8', motion: 'shy' },
+  pout:   { sprite: 'pout',   bg: 'bg_blush', fx: 'fx_warm', rise: 'rise_warm', tint: 'rgba(255, 128, 178, 0.18)', label: '鼓嘴中',   dot: '#fda4af', motion: 'playful' },
+  sleepy: { sprite: 'sleepy', bg: 'bg_night', fx: 'fx_star', rise: 'rise_star', tint: 'rgba(130, 156, 255, 0.15)', label: '有点困困', dot: '#a5b4fc', motion: 'sleepy' },
+  salute: { sprite: 'salute', bg: 'bg_idle',  fx: 'fx_star', rise: 'rise_star', tint: 'rgba(128, 196, 255, 0.17)', label: '元气满满', dot: '#93c5fd', motion: 'happy' },
+  hungry: { sprite: 'hungry', bg: 'bg_warm',  fx: 'fx_warm', rise: 'rise_warm', tint: 'rgba(255, 186, 122, 0.17)', label: '馋好吃的', dot: '#fdba74', motion: 'playful' },
+  music:  { sprite: 'music',  bg: 'bg_blush', fx: 'fx_star', rise: 'rise_star', tint: 'rgba(196, 150, 255, 0.18)', label: '耳机同频', dot: '#f0abfc', motion: 'sway' },
+  study:  { sprite: 'study',  bg: 'bg_idle',  fx: 'fx_star', rise: 'rise_star', tint: 'rgba(167, 139, 250, 0.17)', label: '专注陪写', dot: '#c084fc', motion: 'soft' },
+  cold:   { sprite: 'cold',   bg: 'bg_night', fx: 'fx_star', rise: 'rise_star', tint: 'rgba(147, 197, 253, 0.16)', label: '雪天怕冷', dot: '#93c5fd', motion: 'shy' }
+}
+
+const AMBIENT_ORDER = ['calm', 'happy', 'care', 'study', 'shy', 'salute', 'hungry', 'cold', 'sleepy', 'pout']
+const DAY_DRIFT_MOODS = ['calm', 'happy', 'care', 'salute', 'shy', 'hungry']
+
 const POKE_CYCLE = [
-  { mood: 'shy', text: '别戳啦，我在呢~' },
-  { mood: 'pout', text: '再戳就鼓脸给你看!' },
-  { mood: 'care', text: '嘿嘿，给你个抱抱~' },
-  { mood: 'happy', text: '有小事随时叫我呀' }
+  { mood: 'care',   text: '嘿嘿，我一直都在呢~' },
+  { mood: 'happy',  text: '今天也在偷偷夸你棒!' },
+  { mood: 'shy',    text: '别一直戳啦，会脸红的…' },
+  { mood: 'salute', text: '收到！随时待命冲鸭~' },
+  { mood: 'hungry', text: '待会儿吃点什么好呢?' },
+  { mood: 'pout',   text: '再戳就鼓脸给你看!' }
 ]
 
 export default {
   private: {
+    pageIdx: 0,
+    isForeground: false,
     clockTimer: null,
+    worldTimer: null,
     syncTimer: null,
     pokeTimer: null,
+    popTimer: null,
+    fxTimer: null,
     toastTimer: null,
+    deckToastTimer: null,
+    sensorAutoStopTimer: null,
+    keepAwakeTimer: null,
+    staggerPadTimer: null,
+    staggerSubTimer: null,
+    lyricTimer: null,
+    screenAwakeOn: false,
+    lastPadJson: '',
+    lastWorldJson: '',
+    lastMindJson: '',
+    lastNaturalBucket: -1,
+    // Live synced lyrics engine (music mode)
+    lyricTrack: '',
+    lyricLines: [],
+    lyricBaseElapsedMs: 0,
+    lyricAnchorMs: 0,
+    lyricOffsetMs: 0,
+    lyricLastIdx: -2,
+    lyricActive: false,
+    showLyricStage: false,
+    lyricCur: '',
+    lyricNext: '',
     syncing: false,
+    worldSyncing: false,
+    mindSyncing: false,
     submitting: false,
+    qaSubmitting: false,
+    wakeSubmitting: false,
+    lastMindFetchMs: 0,
     pokeIdx: -1,
+    rapidTapCount: 0,
+    lastTapMs: 0,
+    fogTapCount: 0,
+    lastFogTapMs: 0,
+    tapToggle: false,
+    popActive: false,
+    fxVisible: false,
+    // Accelerometer adaptive EMA shake detector (SG-4)
+    sensorSubscribed: false,
+    sensorBaseline: 0,
+    shakePeakCount: 0,
+    shakeFirstPeakMs: 0,
+    shakeLastPeakMs: 0,
+    shakeCooldownUntilMs: 0,
     batteryPct: 86,
-    hourStr: '18',
-    minStr: '15',
+    hourStr: '17',
+    minStr: '10',
     colonDim: false,
-    dateStr: '12月14日',
-    weekdayStr: '周一',
-    isNight: false,
+    dateStr: '12/15',
+    weekdayStr: '周二',
+    activeMood: 'calm',
+    ambientMood: 'calm',
+    ambientHoldUntilTs: 0,
     bgSrc: ASSETS.bg_idle,
     heroSrc: ASSETS.calm,
     propHeroSrc: ASSETS.care,
+    worldFxSrc: ASSETS.wx_stars,
+    worldFxClass: 'fx-ambient',
+    tapFxSrc: ASSETS.fx_star,
+    tapRiseSrc: ASSETS.rise_star,
+    tapWaveClass: 'fx-burst-idle',
+    tapRiseClass: 'fx-rise-idle',
+    tapFlashClass: 'tap-flash-idle',
+    tapTintColor: 'rgba(156, 132, 255, 0.14)',
+    heroClass: 'hero-free-soft',
+    propHeroClass: 'prop-hero-soft',
+    topPillLabel: '星海发呆',
+    topPillDotColor: '#c4b5fd',
     exprText: '',
-    exprMood: 'calm',
+    exprMood: '',
     exprExpiresTs: 0,
-    pokeText: '',
     activeVoice: '',
     hasProposal: false,
     proposal: null,
@@ -193,36 +549,283 @@ export default {
     slot0Label: '',
     slot1Label: '',
     confirmSlot: null,
-    toastMsg: ''
+    toastMsg: '',
+    // Phase 1 Live World state (from GET /world)
+    activityMode: 'ambient_life',
+    activityMood: '',
+    activityMotion: 'soft',
+    activityFx: 'stars',
+    activityBadge: '',
+    activityWhisper: '',
+    worldBgKey: 'bg_idle',
+    envBadge: '',
+    fogLevel: 0,
+    worldOrbs: [],
+    collectingIds: {},
+    orb0Visible: false,
+    orb0Img: ORB_IMG_MAP.craft,
+    orb0Label: '',
+    orb1Visible: false,
+    orb1Img: ORB_IMG_MAP.rest,
+    orb1Label: '',
+    orb2Visible: false,
+    orb2Img: ORB_IMG_MAP.vital,
+    orb2Label: '',
+    // Screen 2: Chiu-Chiu Curious Q&A (啾啾想懂你 · Yes / 不清楚 / No)
+    qaQuestions: [],
+    qaBatchTotal: 0,
+    qaAnsweredToday: 0,
+    qaAnsweredTotal: 0,
+    hasQaCard: false,
+    qaQueueBadge: '待同步',
+    curQaId: '',
+    curQaTag: '小好奇',
+    curQaToneColor: '#c4b5fd',
+    curQaToneBg: 'rgba(167, 139, 250, 0.16)',
+    curQaAvatarSrc: '/common/img/qa_shy.png',
+    curQaProgress: '1 / 1',
+    curQaContext: '想一点点更懂你的日常偏好~',
+    curQaQuestion: '',
+    qaFeedbackLine: '随手点一下 +5★ · 静默不催答',
+    // Screen 3: She Sees You (她眼中的你 · 成长记忆馆)
+    daysTogether: 1,
+    stardustTotal: 0,
+    bondLevel: 1,
+    bondTitle: '星尘初遇',
+    levelFloor: 0,
+    nextLevelStardust: 100,
+    bondBarWidth: 16,
+    memRulesCount: 0,
+    memCasesCount: 0,
+    memTasteLine: '正在熟悉你的日常品味…',
+    memDreamNote: '答过的小好奇会在夜间沉淀进记忆',
+    memMilestones: [],
+    memMsIdx: 0,
+    hasMilestone: false,
+    msDate: '',
+    msTag: '',
+    msIdxLabel: '1/1',
+    msLesson: '',
+    liveNowLine: '正在同步现实世界…',
+    journalCraftLine: '等待同步今日笔记与星砂',
+    journalVitalLine: '等待同步小米健康体征',
+    journalWeatherLine: '等待同步实时气象',
+    badgesUnlocked: 0,
+    badgesTotal: 12,
+    badge0: '',
+    badge1: '',
+    badge2: '',
+    journalStatusLine: '轻点进化卡翻阅记忆 · 右滑回小好奇'
   },
 
   onInit() {
+    this.loadAmbientMood()
     this.updateClock(false)
     this.readBattery()
     this.loadCachedPad()
+    this.loadCachedWorld()
+    this.loadCachedMind()
   },
 
   onShow() {
+    this.isForeground = true
+    this.bumpScreenAwake(this.activityMode === 'music' ? AWAKE_MUSIC_MS : AWAKE_NORMAL_MS, true)
     this.updateClock(false)
     this.readBattery()
+    this.updateMotionClasses()
     this.startTimers()
-    this.fetchPad(false)
+    this.syncLyricTimer()
+    // 错峰拉取避免唤醒瞬间多路并发 BLE 代理堵塞主线程
+    this.fetchWorld(false)
+    if (this.staggerPadTimer) clearTimeout(this.staggerPadTimer)
+    this.staggerPadTimer = setTimeout(() => {
+      if (this.isForeground) this.fetchPad(false)
+    }, 500)
+    if (this.staggerSubTimer) clearTimeout(this.staggerSubTimer)
+    if (this.pageIdx === 1 || this.pageIdx === 2) {
+      this.staggerSubTimer = setTimeout(() => {
+        if (this.isForeground) this.fetchMind(false)
+      }, 250)
+    } else if (Date.now() - this.lastMindFetchMs > 45000) {
+      this.staggerSubTimer = setTimeout(() => {
+        if (this.isForeground) this.fetchMind(false)
+      }, 2200)
+    }
+    this.syncSensorSubscription()
   },
 
   onHide() {
+    this.isForeground = false
+    this.releaseScreenAwake()
     this.stopTimers()
+    this.stopLyricTimer()
+    this.unsubscribeShakeSensor()
+    this.resetFullScreenFx()
+    this.updateMotionClasses()
   },
 
   onDestroy() {
+    this.isForeground = false
+    this.releaseScreenAwake()
     this.stopTimers()
+    this.stopLyricTimer()
+    this.unsubscribeShakeSensor()
     if (this.pokeTimer) clearTimeout(this.pokeTimer)
+    if (this.popTimer) clearTimeout(this.popTimer)
+    if (this.fxTimer) clearTimeout(this.fxTimer)
     if (this.toastTimer) clearTimeout(this.toastTimer)
+    if (this.deckToastTimer) clearTimeout(this.deckToastTimer)
+  },
+
+  makeHeaders(withJson) {
+    const h = {
+      Authorization: 'Bearer ' + WRIST_TOKEN,
+      'X-Wrist-Version': WRIST_VER
+    }
+    if (withJson) h['Content-Type'] = 'application/json'
+    return h
+  },
+
+  bumpScreenAwake(durationMs, forceCall) {
+    if (!this.isForeground) return
+    const fallbackMs = this.activityMode === 'music' ? AWAKE_MUSIC_MS : AWAKE_NORMAL_MS
+    const ms = typeof durationMs === 'number' && durationMs > 0 ? durationMs : fallbackMs
+    if (forceCall || !this.screenAwakeOn) {
+      this.screenAwakeOn = true
+      try {
+        brightness.setKeepScreenOn({
+          keepScreenOn: true,
+          success: () => {},
+          fail: (msg, code) => {
+            console.log('[wrist-bright] keepScreenOn fail:', code, msg)
+          }
+        })
+      } catch (e) {}
+    }
+    if (this.keepAwakeTimer) clearTimeout(this.keepAwakeTimer)
+    this.keepAwakeTimer = setTimeout(() => {
+      this.releaseScreenAwake()
+    }, ms)
+  },
+
+  releaseScreenAwake() {
+    if (this.keepAwakeTimer) {
+      clearTimeout(this.keepAwakeTimer)
+      this.keepAwakeTimer = null
+    }
+    this.screenAwakeOn = false
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: false, success: () => {}, fail: () => {} })
+    } catch (e) {}
+  },
+
+  stopLyricTimer() {
+    if (this.lyricTimer) {
+      clearInterval(this.lyricTimer)
+      this.lyricTimer = null
+    }
+  },
+
+  syncLyricTimer() {
+    const need = this.isForeground && this.pageIdx === 0 && !this.hasProposal && this.activityMode === 'music' && this.lyricActive && Array.isArray(this.lyricLines) && this.lyricLines.length > 0
+    if (need) {
+      if (!this.lyricTimer) {
+        this.lyricTimer = setInterval(() => {
+          this.syncLyricCursor()
+        }, 1000)
+      }
+      this.syncLyricCursor()
+    } else {
+      this.stopLyricTimer()
+    }
+  },
+
+  applyLyricsData(lyr) {
+    if (!lyr || typeof lyr !== 'object' || !Array.isArray(lyr.lines) || lyr.lines.length === 0) {
+      this.lyricTrack = ''
+      this.lyricLines = []
+      this.lyricActive = false
+      this.lyricLastIdx = -2
+      this.lyricCur = ''
+      this.lyricNext = ''
+      this.stopLyricTimer()
+      return
+    }
+    const trk = String(lyr.track || '')
+    const srvElapsed = Math.max(0, Number(lyr.elapsed_ms || 0))
+    const nowMs = Date.now()
+    const sameTrack = trk !== '' && trk === this.lyricTrack
+    const localEst = sameTrack && this.lyricAnchorMs > 0
+      ? (this.lyricBaseElapsedMs + (nowMs - this.lyricAnchorMs))
+      : -1
+    const drift = localEst >= 0 ? Math.abs(srvElapsed - localEst) : 999999
+
+    this.lyricLines = lyr.lines
+    this.lyricActive = true
+    if (!sameTrack || drift >= 4000) {
+      this.lyricTrack = trk
+      this.lyricBaseElapsedMs = srvElapsed
+      this.lyricAnchorMs = nowMs
+      if (!sameTrack) this.lyricOffsetMs = 0
+      this.lyricLastIdx = -2
+    }
+    this.syncLyricCursor()
+    this.syncLyricTimer()
+  },
+
+  syncLyricCursor() {
+    const lines = this.lyricLines
+    if (!Array.isArray(lines) || lines.length === 0) return
+    const elapsed = Math.max(0, this.lyricBaseElapsedMs + (Date.now() - this.lyricAnchorMs) + this.lyricOffsetMs)
+    let activeIdx = -1
+    for (let i = 0; i < lines.length; i++) {
+      const item = lines[i]
+      if (Array.isArray(item) && Number(item[0]) <= elapsed) {
+        activeIdx = i
+      } else {
+        break
+      }
+    }
+    if (activeIdx === this.lyricLastIdx && this.lyricCur !== '') return
+    this.lyricLastIdx = activeIdx
+    let curTxt = ''
+    let nextTxt = ''
+    if (activeIdx >= 0) {
+      curTxt = String(lines[activeIdx][1] || '')
+      if (activeIdx + 1 < lines.length) {
+        nextTxt = String(lines[activeIdx + 1][1] || '')
+      }
+    } else {
+      curTxt = this.activityWhisper || ('《' + this.lyricTrack + '》')
+      nextTxt = String(lines[0][1] || '')
+    }
+    if (this.lyricCur !== curTxt) this.lyricCur = curTxt
+    if (this.lyricNext !== nextTxt) this.lyricNext = nextTxt
+  },
+
+  onNudgeLyric() {
+    this.bumpScreenAwake(AWAKE_MUSIC_MS, false)
+    this.buzz()
+    this.lyricOffsetMs = this.lyricOffsetMs + 2500
+    this.lyricLastIdx = -2
+    this.syncLyricCursor()
   },
 
   startTimers() {
     this.stopTimers()
-    this.clockTimer = setInterval(() => this.updateClock(true), 1000)
-    this.syncTimer = setInterval(() => this.fetchPad(false), 60000)
+    // 每 15s 核对分钟变化与超时，彻底移除每秒全量重绘与动画重置
+    this.clockTimer = setInterval(() => this.updateClock(false), 15000)
+    // 仅在第 1 屏前台每 8s 同频真实音乐/生活状态（无变化时跳过 DOM 与闪存写）
+    this.worldTimer = setInterval(() => {
+      if (this.isForeground && this.pageIdx === 0 && !this.hasProposal) {
+        this.fetchWorld(false)
+      }
+    }, 8000)
+    this.syncTimer = setInterval(() => {
+      if (!this.isForeground) return
+      this.fetchPad(false)
+      if (this.pageIdx === 1 || this.pageIdx === 2) this.fetchMind(false)
+    }, 60000)
   },
 
   stopTimers() {
@@ -230,9 +833,165 @@ export default {
       clearInterval(this.clockTimer)
       this.clockTimer = null
     }
+    if (this.worldTimer) {
+      clearInterval(this.worldTimer)
+      this.worldTimer = null
+    }
     if (this.syncTimer) {
       clearInterval(this.syncTimer)
       this.syncTimer = null
+    }
+    if (this.staggerPadTimer) {
+      clearTimeout(this.staggerPadTimer)
+      this.staggerPadTimer = null
+    }
+    if (this.staggerSubTimer) {
+      clearTimeout(this.staggerSubTimer)
+      this.staggerSubTimer = null
+    }
+  },
+
+  onPageChange(e) {
+    const idx = e && typeof e.index === 'number' ? e.index : 0
+    this.pageIdx = idx
+    this.bumpScreenAwake()
+    this.updateMotionClasses()
+    this.syncLyricTimer()
+    this.syncSensorSubscription()
+    if (idx === 0) {
+      this.fetchWorld(false)
+    } else if ((idx === 1 || idx === 2) && Date.now() - this.lastMindFetchMs > 15000) {
+      this.fetchMind(false)
+    }
+  },
+
+  // ==========================================================
+  // SG-4: Adaptive EMA Accelerometer Wrist-Shake Wake (Zero Off-Screen Drain)
+  // ==========================================================
+  syncSensorSubscription() {
+    const need = this.isForeground && this.pageIdx === 0 && !this.hasProposal && this.confirmSlot === null && this.fogLevel > 0
+    if (need) {
+      this.subscribeShakeSensor()
+    } else {
+      this.unsubscribeShakeSensor()
+    }
+  },
+
+  subscribeShakeSensor() {
+    if (this.sensorSubscribed) return
+    this.sensorBaseline = 0
+    this.shakePeakCount = 0
+    this.shakeFirstPeakMs = 0
+    this.shakeLastPeakMs = 0
+    try {
+      sensor.subscribeAccelerometer({
+        interval: 'ui',
+        callback: (ret) => {
+          if (!ret || this.fogLevel <= 0 || !this.isForeground) return
+          const x = Number(ret.x || 0)
+          const y = Number(ret.y || 0)
+          const z = Number(ret.z || 0)
+          const mag = Math.sqrt(x * x + y * y + z * z)
+          if (this.sensorBaseline === 0) {
+            this.sensorBaseline = mag
+            console.log('[wrist-sensor] baseline:', mag.toFixed(3))
+            return
+          }
+          const delta = Math.abs(mag - this.sensorBaseline)
+          this.sensorBaseline = this.sensorBaseline * 0.85 + mag * 0.15
+          const threshold = Math.max(this.sensorBaseline * 0.65, 0.65)
+          const now = Date.now()
+          if (now < this.shakeCooldownUntilMs) return
+          if (delta >= threshold) {
+            if (this.shakeLastPeakMs > 0 && now - this.shakeLastPeakMs < 180) return
+            if (this.shakePeakCount === 0 || now - this.shakeFirstPeakMs > 1200) {
+              this.shakePeakCount = 1
+              this.shakeFirstPeakMs = now
+            } else {
+              this.shakePeakCount += 1
+            }
+            this.shakeLastPeakMs = now
+            if (this.shakePeakCount >= 2) {
+              this.shakePeakCount = 0
+              this.shakeCooldownUntilMs = now + 3500
+              this.triggerMotionWake('shake')
+            }
+          }
+        },
+        fail: (msg, code) => {
+          console.log('[wrist-sensor] unavailable:', code, msg)
+          this.sensorSubscribed = false
+        }
+      })
+      this.sensorSubscribed = true
+      if (this.sensorAutoStopTimer) clearTimeout(this.sensorAutoStopTimer)
+      // Hard 45s idle auto-unsubscribe guard for battery safety
+      this.sensorAutoStopTimer = setTimeout(() => {
+        this.unsubscribeShakeSensor()
+      }, 45000)
+    } catch (e) {
+      this.sensorSubscribed = false
+    }
+  },
+
+  unsubscribeShakeSensor() {
+    if (this.sensorAutoStopTimer) {
+      clearTimeout(this.sensorAutoStopTimer)
+      this.sensorAutoStopTimer = null
+    }
+    if (!this.sensorSubscribed) return
+    this.sensorSubscribed = false
+    try {
+      sensor.unsubscribeAccelerometer()
+    } catch (e) {}
+  },
+
+  triggerMotionWake(method) {
+    if (this.wakeSubmitting) return
+    this.unsubscribeShakeSensor()
+    this.fogLevel = 0
+    this.fogTapCount = 0
+    this.doubleBuzz()
+    this.holdAmbientMood('salute', 480)
+    this.refreshVisuals()
+    this.triggerFullScreenFx('firework')
+    this.showToast('呼哇——雾散啦，满血复活~')
+
+    if (!API_BASE || !WRIST_TOKEN) return
+    this.wakeSubmitting = true
+    try {
+      fetch.fetch({
+        url: API_BASE + '/world/wake',
+        method: 'POST',
+        header: this.makeHeaders(true),
+        data: JSON.stringify({
+          method: method || 'rub_tap',
+          request_id: this.makeReqId('wake')
+        }),
+        responseType: 'text',
+        success: (res) => {
+          this.wakeSubmitting = false
+          if (res && res.code === 200 && res.data) {
+            try {
+              const ack = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+              if (ack && ack.ack_line) this.showToast(String(ack.ack_line))
+              if (ack && typeof ack.stardust_total === 'number') {
+                this.stardustTotal = ack.stardust_total
+                if (typeof ack.bond_level === 'number') this.bondLevel = ack.bond_level
+                if (ack.bond_title) this.bondTitle = String(ack.bond_title)
+                if (typeof ack.next_level_stardust === 'number') this.nextLevelStardust = ack.next_level_stardust
+                this.updateBondBar()
+              }
+              this.fetchWorld(false)
+            } catch (e) {}
+          }
+        },
+        fail: () => {
+          this.wakeSubmitting = false
+        }
+      })
+    } catch (e) {
+      this.wakeSubmitting = false
     }
   },
 
@@ -240,56 +999,255 @@ export default {
     return n < 10 ? '0' + n : '' + n
   },
 
-  spriteForMood(mood, fallback) {
-    const key = typeof mood === 'string' ? mood.trim().toLowerCase() : ''
-    if (key && ASSETS[key]) return ASSETS[key]
-    return ASSETS[fallback || 'calm']
+  normalizeMood(mood, fallback) {
+    let key = typeof mood === 'string' ? mood.trim().toLowerCase() : ''
+    if (key === 'stretch') key = 'salute'
+    if (key && MOOD_META[key]) return key
+    return fallback || 'calm'
+  },
+
+  resolveNaturalAmbientMood() {
+    const d = new Date()
+    const hour = d.getHours()
+    if (this.batteryPct <= 20 || hour >= 23 || hour < 7) {
+      return 'sleepy'
+    }
+    const bucket = Math.floor((hour * 60 + d.getMinutes()) / 15)
+    return DAY_DRIFT_MOODS[bucket % DAY_DRIFT_MOODS.length]
+  },
+
+  loadAmbientMood() {
+    try {
+      storage.get({
+        key: MOOD_CACHE_KEY,
+        success: (val) => {
+          if (!val) return
+          try {
+            const saved = JSON.parse(val)
+            const nowSec = Math.floor(Date.now() / 1000)
+            if (saved && saved.mood && Number(saved.until || 0) > nowSec) {
+              this.ambientMood = this.normalizeMood(saved.mood, 'calm')
+              this.ambientHoldUntilTs = Number(saved.until)
+              this.refreshVisuals()
+            }
+          } catch (e) {}
+        },
+        fail: () => {}
+      })
+    } catch (e) {}
+  },
+
+  holdAmbientMood(mood, durationSec) {
+    const norm = this.normalizeMood(mood, 'calm')
+    const until = Math.floor(Date.now() / 1000) + durationSec
+    this.ambientMood = norm
+    this.ambientHoldUntilTs = until
+    try {
+      storage.set({
+        key: MOOD_CACHE_KEY,
+        value: JSON.stringify({ mood: norm, until: until }),
+        success: () => {},
+        fail: () => {}
+      })
+    } catch (e) {}
+  },
+
+  resetFullScreenFx() {
+    if (this.fxTimer) {
+      clearTimeout(this.fxTimer)
+      this.fxTimer = null
+    }
+    this.fxVisible = false
+    this.tapWaveClass = 'fx-burst-idle'
+    this.tapRiseClass = 'fx-rise-idle'
+    this.tapFlashClass = 'tap-flash-idle'
+  },
+
+  triggerFullScreenFx(mood) {
+    this.tapToggle = !this.tapToggle
+    if (mood === 'firework') {
+      this.tapFxSrc = ASSETS.fx_firework
+      this.tapRiseSrc = ASSETS.rise_warm
+      this.tapTintColor = 'rgba(253, 224, 71, 0.16)'
+    } else {
+      const meta = MOOD_META[this.normalizeMood(mood, 'calm')]
+      this.tapFxSrc = ASSETS[meta.fx] || ASSETS.fx_star
+      this.tapRiseSrc = ASSETS[meta.rise] || ASSETS.rise_star
+      this.tapTintColor = meta.tint
+    }
+    this.fxVisible = true
+    this.tapWaveClass = this.tapToggle ? 'fx-burst-a' : 'fx-burst-b'
+    this.tapRiseClass = this.tapToggle ? 'fx-rise-a' : 'fx-rise-b'
+    this.tapFlashClass = this.tapToggle ? 'tap-flash-a' : 'tap-flash-b'
+    this.popActive = true
+    this.updateMotionClasses()
+
+    if (this.popTimer) clearTimeout(this.popTimer)
+    this.popTimer = setTimeout(() => {
+      this.popActive = false
+      this.updateMotionClasses()
+      this.popTimer = null
+    }, 680)
+
+    if (this.fxTimer) clearTimeout(this.fxTimer)
+    this.fxTimer = setTimeout(() => {
+      this.resetFullScreenFx()
+    }, 1240)
+  },
+
+  updateMotionClasses() {
+    const meta = MOOD_META[this.normalizeMood(this.activeMood, 'calm')]
+    const prefix = this.slotCount > 0 ? 'hero-slots-' : 'hero-free-'
+    let nextHero = prefix + 'static'
+    let nextProp = 'prop-hero-static'
+    if (this.isForeground && this.pageIdx === 0) {
+      if (this.popActive) {
+        nextHero = prefix + (this.tapToggle ? 'pop-a' : 'pop-b')
+        nextProp = this.tapToggle ? 'prop-hero-pop-a' : 'prop-hero-pop-b'
+      } else {
+        const mot = this.activeMood === 'music' ? 'sway' : meta.motion
+        nextHero = prefix + mot
+        nextProp = 'prop-hero-soft'
+      }
+    }
+    if (this.heroClass !== nextHero) this.heroClass = nextHero
+    if (this.propHeroClass !== nextProp) this.propHeroClass = nextProp
+  },
+
+  updateWorldFxLayer() {
+    const fx = this.activityFx || 'stars'
+    let nextSrc = ASSETS.wx_stars
+    if (fx === 'music_notes') {
+      nextSrc = ASSETS.wx_music
+    } else if (fx === 'snow') {
+      nextSrc = ASSETS.wx_snow
+    } else if (fx === 'rain') {
+      nextSrc = ASSETS.wx_rain
+    } else if (fx === 'sun') {
+      nextSrc = ASSETS.wx_sun
+    }
+    if (this.worldFxSrc !== nextSrc) this.worldFxSrc = nextSrc
   },
 
   refreshVisuals() {
-    const hour = new Date().getHours()
-    this.isNight = hour >= 22 || hour < 6
+    const nowSec = Math.floor(Date.now() / 1000)
 
     if (this.hasProposal) {
-      this.bgSrc = ASSETS.bg_prop
-      this.propHeroSrc = this.spriteForMood(this.propMood, 'care')
-      this.activeVoice = ''
+      const pMood = this.normalizeMood(this.propMood, 'care')
+      const pMeta = MOOD_META[pMood]
+      if (this.activeMood !== pMood) this.activeMood = pMood
+      if (this.bgSrc !== ASSETS.bg_prop) this.bgSrc = ASSETS.bg_prop
+      const nextPropSrc = ASSETS[pMeta.sprite]
+      if (this.propHeroSrc !== nextPropSrc) this.propHeroSrc = nextPropSrc
+      if (this.activeVoice !== '') this.activeVoice = ''
+      if (this.topPillLabel !== pMeta.label) this.topPillLabel = pMeta.label
+      if (this.topPillDotColor !== pMeta.dot) this.topPillDotColor = pMeta.dot
+      this.updateMotionClasses()
       return
     }
 
-    this.bgSrc = this.isNight ? ASSETS.bg_night : ASSETS.bg_idle
+    let mood = ''
+    let voice = ''
+    let useLiveActivity = false
 
     if (this.pokeIdx >= 0 && this.pokeIdx < POKE_CYCLE.length) {
       const item = POKE_CYCLE[this.pokeIdx]
-      this.heroSrc = this.spriteForMood(item.mood, 'calm')
-      this.activeVoice = item.text
-      return
+      mood = this.normalizeMood(item.mood, 'calm')
+      voice = item.text
+    } else if (this.activityMode === 'music') {
+      // 听歌态绝对优先：绝不被 /pad 常规天气提醒覆盖歌曲与实时歌词
+      useLiveActivity = true
+      mood = 'music'
+      voice = this.activityWhisper || '戴上耳机陪你一起听歌~'
+    } else if (this.activityMode === 'watching' || this.activityMode === 'delivery' || this.activityMode === 'focus' || this.fogLevel > 0) {
+      useLiveActivity = true
+      mood = this.normalizeMood(this.fogLevel > 0 ? 'sleepy' : this.activityMood, 'calm')
+      voice = this.exprText !== '' ? this.exprText : this.activityWhisper
+    } else if (this.exprMood !== '' || this.exprText !== '') {
+      mood = this.normalizeMood(this.exprMood, 'calm')
+      voice = this.exprText
+    } else if (this.ambientHoldUntilTs > nowSec && MOOD_META[this.ambientMood]) {
+      mood = this.ambientMood
+      voice = this.activityWhisper
+    } else if (this.activityMood !== '') {
+      mood = this.normalizeMood(this.activityMood, 'calm')
+      voice = this.activityWhisper
+    } else {
+      mood = this.resolveNaturalAmbientMood()
+      this.ambientMood = mood
+      this.ambientHoldUntilTs = 0
+      voice = this.activityWhisper
     }
 
-    this.heroSrc = this.spriteForMood(this.exprMood, 'calm')
-    this.activeVoice = this.exprText
+    if (this.toastMsg !== '') {
+      voice = this.toastMsg
+    }
+
+    const meta = MOOD_META[mood] || MOOD_META.calm
+    const nextBg = (useLiveActivity && this.activityMode === 'music')
+      ? ASSETS.bg_blush
+      : (ASSETS[this.worldBgKey] || ASSETS[meta.bg] || ASSETS.bg_idle)
+    const nextHero = ASSETS[meta.sprite] || ASSETS.calm
+
+    let nextPill = meta.label
+    let nextDot = meta.dot
+    if (this.activityMode === 'music') {
+      nextPill = this.activityBadge || '耳机同频'
+      nextDot = '#f0abfc'
+    } else if (this.fogLevel > 0) {
+      nextPill = this.activityBadge || '玻璃起雾'
+      nextDot = '#fbbf24'
+    } else if (this.activityBadge !== '') {
+      nextPill = this.activityBadge
+      nextDot = this.activityMode === 'delivery' ? '#fb923c' : (this.activityMode === 'focus' ? '#c084fc' : meta.dot)
+    } else if (this.envBadge !== '') {
+      nextPill = this.envBadge
+      nextDot = meta.dot
+    }
+
+    const nextShowLyric = !this.hasProposal && this.activityMode === 'music' && this.lyricActive && this.toastMsg === '' && this.pokeIdx < 0
+    if (this.activeMood !== mood) this.activeMood = mood
+    if (this.bgSrc !== nextBg) this.bgSrc = nextBg
+    if (this.heroSrc !== nextHero) this.heroSrc = nextHero
+    if (this.topPillLabel !== nextPill) this.topPillLabel = nextPill
+    if (this.topPillDotColor !== nextDot) this.topPillDotColor = nextDot
+    if (this.activeVoice !== voice) this.activeVoice = voice
+    if (this.showLyricStage !== nextShowLyric) this.showLyricStage = nextShowLyric
+    this.updateWorldFxLayer()
+    this.updateMotionClasses()
   },
 
   updateClock(toggleColon) {
     const d = new Date()
     const nowSec = Math.floor(Date.now() / 1000)
-    this.hourStr = this.pad2(d.getHours())
-    this.minStr = this.pad2(d.getMinutes())
-    this.dateStr = this.pad2(d.getMonth() + 1) + '月' + this.pad2(d.getDate()) + '日'
-    this.weekdayStr = WEEK_NAMES[d.getDay()]
-    if (toggleColon) {
-      this.colonDim = !this.colonDim
-    }
+    const nh = this.pad2(d.getHours())
+    const nm = this.pad2(d.getMinutes())
+    const nd = this.pad2(d.getMonth() + 1) + '/' + this.pad2(d.getDate())
+    const nw = WEEK_NAMES[d.getDay()]
+    if (this.hourStr !== nh) this.hourStr = nh
+    if (this.minStr !== nm) this.minStr = nm
+    if (this.dateStr !== nd) this.dateStr = nd
+    if (this.weekdayStr !== nw) this.weekdayStr = nw
+    let needVisual = false
     if (this.hasProposal && this.proposal) {
       const exp = Number(this.proposal.expires_ts || 0)
       if (exp > 0 && exp <= nowSec) {
         this.clearProposalLocal()
+        needVisual = true
       }
     }
     if (this.exprExpiresTs > 0 && this.exprExpiresTs <= nowSec) {
       this.clearExpressionLocal()
+      needVisual = true
     }
-    this.refreshVisuals()
+    const bucket = Math.floor((d.getHours() * 60 + d.getMinutes()) / 15)
+    if (bucket !== this.lastNaturalBucket) {
+      this.lastNaturalBucket = bucket
+      needVisual = true
+    }
+    if (needVisual) {
+      this.refreshVisuals()
+    }
   },
 
   readBattery() {
@@ -298,6 +1256,7 @@ export default {
         success: (res) => {
           if (res && typeof res.level === 'number' && res.level >= 0) {
             this.batteryPct = res.level <= 1 ? Math.round(res.level * 100) : Math.round(res.level)
+            this.refreshVisuals()
           }
         },
         fail: () => {}
@@ -311,13 +1270,31 @@ export default {
     } catch (e) {}
   },
 
+  doubleBuzz() {
+    this.buzz()
+    setTimeout(() => this.buzz(), 140)
+  },
+
   showToast(msg) {
     this.toastMsg = msg || ''
+    this.refreshVisuals()
     if (this.toastTimer) clearTimeout(this.toastTimer)
     this.toastTimer = setTimeout(() => {
       this.toastMsg = ''
       this.toastTimer = null
-    }, 2200)
+      this.refreshVisuals()
+    }, 2600)
+  },
+
+  showSubFeedback(msg) {
+    this.qaFeedbackLine = msg || '随手点一下 +5★ · 静默不催答'
+    this.journalStatusLine = msg || '轻点进化卡翻阅记忆 · 右滑回小好奇'
+    if (this.deckToastTimer) clearTimeout(this.deckToastTimer)
+    this.deckToastTimer = setTimeout(() => {
+      this.qaFeedbackLine = '随手点一下 +5★ · 静默不催答'
+      this.journalStatusLine = '轻点进化卡翻阅记忆 · 右滑回小好奇'
+      this.deckToastTimer = null
+    }, 2800)
   },
 
   makeReqId(prefix) {
@@ -346,26 +1323,25 @@ export default {
     this.propSummary = ''
     this.propMood = 'care'
     this.refreshVisuals()
+    this.syncSensorSubscription()
   },
 
   clearExpressionLocal() {
     this.exprText = ''
-    this.exprMood = 'calm'
+    this.exprMood = ''
     this.exprExpiresTs = 0
   },
 
   applyPadData(data) {
     if (!data || typeof data !== 'object') return
 
-    // 自由情感表达：优先读取 expression { mood, text, expires_ts }；过期或空时静默留白陪伴
     if (this.isExpressionValid(data.expression)) {
       const e = data.expression
       this.exprText = typeof e.text === 'string' ? e.text.trim() : ''
-      this.exprMood = typeof e.mood === 'string' && e.mood.trim() ? e.mood.trim().toLowerCase() : 'calm'
+      this.exprMood = typeof e.mood === 'string' && e.mood.trim() ? this.normalizeMood(e.mood, 'calm') : ''
       this.exprExpiresTs = Number(e.expires_ts || 0)
     } else {
       this.clearExpressionLocal()
-      // 向后兼容旧版服务端：非默认套话才显示，默认 "在陪着你呀" 保持静默留白
       if (typeof data.companion_line === 'string') {
         const line = data.companion_line.trim()
         if (line && line !== '在陪着你呀') {
@@ -385,14 +1361,181 @@ export default {
       this.proposal = p
       this.propTitle = String(p.title || '')
       this.propSummary = String(p.summary || '')
-      this.propMood = typeof p.mood === 'string' && p.mood.trim() ? p.mood.trim().toLowerCase() : 'care'
+      this.propMood = typeof p.mood === 'string' && p.mood.trim() ? this.normalizeMood(p.mood, 'care') : 'care'
       this.approveLabel = String(p.approve_label || '好呀，去吧')
       this.rejectLabel = String(p.reject_label || '先不用啦')
       this.hasProposal = true
+      if (this.pageIdx !== 0) {
+        this.pageIdx = 0
+      }
+      this.unsubscribeShakeSensor()
     } else {
       this.clearProposalLocal()
     }
     this.refreshVisuals()
+  },
+
+  syncOrbSlots() {
+    const list = Array.isArray(this.worldOrbs) ? this.worldOrbs : []
+    const o0 = list[0] || null
+    const o1 = list[1] || null
+    const o2 = list[2] || null
+
+    this.orb0Visible = Boolean(o0)
+    this.orb0Img = o0 ? (ORB_IMG_MAP[o0.kind] || ORB_IMG_MAP.craft) : ORB_IMG_MAP.craft
+    this.orb0Label = o0 ? String(o0.label || '星砂') : ''
+
+    this.orb1Visible = Boolean(o1)
+    this.orb1Img = o1 ? (ORB_IMG_MAP[o1.kind] || ORB_IMG_MAP.rest) : ORB_IMG_MAP.rest
+    this.orb1Label = o1 ? String(o1.label || '星砂') : ''
+
+    this.orb2Visible = Boolean(o2)
+    this.orb2Img = o2 ? (ORB_IMG_MAP[o2.kind] || ORB_IMG_MAP.vital) : ORB_IMG_MAP.vital
+    this.orb2Label = o2 ? String(o2.label || '星砂') : ''
+  },
+
+  updateBondBar() {
+    const span = Math.max(1, this.nextLevelStardust - this.levelFloor)
+    const pct = Math.max(0, Math.min(1, (this.stardustTotal - this.levelFloor) / span))
+    this.bondBarWidth = Math.max(14, Math.round(pct * 336))
+  },
+
+  applyWorldData(data) {
+    if (!data || typeof data !== 'object') return
+
+    const act = data.activity || {}
+    const env = data.environment || {}
+    const vit = data.vitality || {}
+    const grw = data.growth || {}
+    const jrn = data.journal || {}
+
+    this.activityMode = String(act.mode || 'ambient_life')
+    this.activityMood = typeof act.mood === 'string' ? act.mood : ''
+    this.activityMotion = String(act.motion || 'soft')
+    this.activityFx = String(act.fx || env.weather_fx || 'stars')
+    this.activityBadge = String(act.badge || '')
+    this.activityWhisper = String(act.whisper || '')
+    this.envBadge = String(env.badge || '')
+    this.worldBgKey = String(env.bg_key || 'bg_idle')
+    this.fogLevel = Number(vit.fog_level || 0)
+
+    const rawOrbs = Array.isArray(data.orbs) ? data.orbs : []
+    this.worldOrbs = rawOrbs.filter((o) => o && o.id && !this.collectingIds[o.id]).slice(0, 3)
+    this.syncOrbSlots()
+
+    this.daysTogether = Number(grw.days_together || 1)
+    this.stardustTotal = Number(grw.stardust_total || 0)
+    this.bondLevel = Number(grw.bond_level || 1)
+    this.bondTitle = String(grw.bond_title || '星尘初遇')
+    this.levelFloor = Number(grw.level_floor || 0)
+    this.nextLevelStardust = Number(grw.next_level_stardust || 100)
+    this.updateBondBar()
+
+    this.liveNowLine = this.activityWhisper
+      ? ('此刻：' + this.activityWhisper)
+      : ('此刻：' + (this.envBadge || '星海陪伴中'))
+    this.journalCraftLine = String(jrn.craft_line || '今日暂无笔记/代码记录')
+    this.journalVitalLine = String(jrn.vital_line || '等待体征同步')
+    this.journalWeatherLine = String(jrn.weather_line || '等待天气同步')
+    this.badgesUnlocked = Number(jrn.badges_unlocked || 0)
+    this.badgesTotal = Number(jrn.badges_total || 12)
+    const bs = Array.isArray(jrn.badges) ? jrn.badges : []
+    this.badge0 = bs[0] ? String(bs[0]) : ''
+    this.badge1 = bs[1] ? String(bs[1]) : ''
+    this.badge2 = bs[2] ? String(bs[2]) : ''
+
+    this.applyLyricsData(this.activityMode === 'music' ? data.lyrics : null)
+    if (this.activityMode === 'music' && this.isForeground) {
+      this.bumpScreenAwake(AWAKE_MUSIC_MS, false)
+    }
+
+    this.refreshVisuals()
+    this.syncSensorSubscription()
+    this.syncLyricTimer()
+  },
+
+  qaToneStyle(tone) {
+    if (tone === 'food') return { color: '#fdba74', bg: 'rgba(251, 146, 60, 0.16)' }
+    if (tone === 'rest') return { color: '#a5b4fc', bg: 'rgba(129, 140, 248, 0.18)' }
+    if (tone === 'ai') return { color: '#e9d5ff', bg: 'rgba(192, 132, 252, 0.18)' }
+    return { color: '#f9a8d4', bg: 'rgba(244, 114, 182, 0.16)' }
+  },
+
+  syncCurrentQaCard() {
+    const q = Array.isArray(this.qaQuestions) ? this.qaQuestions : []
+    if (q.length > 0) {
+      const c = q[0]
+      const ts = this.qaToneStyle(c.tone)
+      const moodKey = String(c.mood || 'shy')
+      const total = Math.max(q.length, this.qaBatchTotal || q.length)
+      const curNum = total - q.length + 1
+      this.hasQaCard = true
+      this.qaQueueBadge = '待问 ' + q.length + ' 题'
+      this.curQaId = String(c.id || '')
+      this.curQaTag = String(c.tag || '小好奇')
+      this.curQaToneColor = ts.color
+      this.curQaToneBg = ts.bg
+      this.curQaAvatarSrc = QA_AVATAR_MAP[moodKey] || '/common/img/qa_shy.png'
+      this.curQaProgress = curNum + ' / ' + total
+      this.curQaContext = String(c.context || '想一点点更懂你的日常偏好~')
+      this.curQaQuestion = String(c.question || '')
+    } else {
+      this.hasQaCard = false
+      this.qaQueueBadge = '已聊完 · ' + this.qaAnsweredTotal
+      this.curQaId = ''
+      this.curQaQuestion = ''
+    }
+  },
+
+  syncCurrentMilestone() {
+    const list = Array.isArray(this.memMilestones) ? this.memMilestones : []
+    if (list.length === 0) {
+      this.hasMilestone = false
+      return
+    }
+    const i = ((this.memMsIdx % list.length) + list.length) % list.length
+    this.memMsIdx = i
+    const m = list[i]
+    this.hasMilestone = true
+    this.msDate = String(m.date || '')
+    this.msTag = String(m.tag || '成长判例')
+    this.msIdxLabel = (i + 1) + '/' + list.length
+    this.msLesson = String(m.lesson || '')
+  },
+
+  applyMindData(data) {
+    if (!data || typeof data !== 'object') return
+    const qa = data.qa || {}
+    const mem = data.memory || {}
+
+    const list = Array.isArray(qa.questions) ? qa.questions.slice(0, 6) : []
+    this.qaQuestions = list
+    this.qaBatchTotal = list.length
+    this.qaAnsweredToday = Number(qa.answered_today || 0)
+    this.qaAnsweredTotal = Number(qa.answered_total != null ? qa.answered_total : (mem.qa_answered_total || 0))
+    this.syncCurrentQaCard()
+
+    if (typeof mem.days_together === 'number' && mem.days_together > 0) {
+      this.daysTogether = mem.days_together
+    }
+    this.memRulesCount = Number(mem.rules_count || 0)
+    this.memCasesCount = Number(mem.cases_count || 0)
+    this.memTasteLine = String(mem.taste_line || '正在熟悉你的日常品味~')
+    this.memDreamNote = String(mem.dream_note || '答过的小好奇会在夜间沉淀进记忆')
+    this.memMilestones = Array.isArray(mem.milestones) ? mem.milestones.slice(0, 5) : []
+    if (this.memMsIdx >= this.memMilestones.length) this.memMsIdx = 0
+    this.syncCurrentMilestone()
+  },
+
+  onNextMilestone() {
+    this.bumpScreenAwake()
+    if (!this.hasMilestone) {
+      this.onRefreshAll()
+      return
+    }
+    this.buzz()
+    this.memMsIdx = this.memMsIdx + 1
+    this.syncCurrentMilestone()
   },
 
   loadCachedPad() {
@@ -401,9 +1544,7 @@ export default {
         key: CACHE_KEY,
         success: (val) => {
           if (!val) return
-          try {
-            this.applyPadData(JSON.parse(val))
-          } catch (e) {}
+          try { this.applyPadData(JSON.parse(val)) } catch (e) {}
         },
         fail: () => {}
       })
@@ -416,6 +1557,60 @@ export default {
     } catch (e) {}
   },
 
+  loadCachedWorld() {
+    try {
+      storage.get({
+        key: WORLD_CACHE_KEY,
+        success: (val) => {
+          if (!val) return
+          try { this.applyWorldData(JSON.parse(val)) } catch (e) {}
+        },
+        fail: () => {}
+      })
+    } catch (e) {}
+  },
+
+  saveCachedWorld(data) {
+    try {
+      storage.set({ key: WORLD_CACHE_KEY, value: JSON.stringify(data), success: () => {}, fail: () => {} })
+    } catch (e) {}
+  },
+
+  loadCachedMind() {
+    try {
+      storage.get({
+        key: MIND_CACHE_KEY,
+        success: (val) => {
+          if (!val) return
+          try { this.applyMindData(JSON.parse(val)) } catch (e) {}
+        },
+        fail: () => {}
+      })
+    } catch (e) {}
+  },
+
+  saveCachedMind(data) {
+    try {
+      storage.set({ key: MIND_CACHE_KEY, value: JSON.stringify(data), success: () => {}, fail: () => {} })
+    } catch (e) {}
+  },
+
+  canonicalPayloadKey(obj) {
+    if (!obj || typeof obj !== 'object') return ''
+    try {
+      const clone = {}
+      const keys = Object.keys(obj)
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]
+        if (k === 'server_ts' || k === 'generated_ts') continue
+        clone[k] = obj[k]
+      }
+      return JSON.stringify(clone)
+    } catch (e) {
+      return ''
+    }
+  },
+
   fetchPad(showSyncHint) {
     if (this.syncing || !API_BASE || !WRIST_TOKEN) return
     this.syncing = true
@@ -423,27 +1618,153 @@ export default {
       fetch.fetch({
         url: API_BASE + '/pad',
         method: 'GET',
-        header: { Authorization: 'Bearer ' + WRIST_TOKEN },
+        header: this.makeHeaders(false),
         responseType: 'text',
         success: (res) => {
           this.syncing = false
           if (res && res.code === 200 && res.data) {
             try {
               const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
-              this.applyPadData(parsed)
-              this.saveCachedPad(parsed)
-              if (showSyncHint) this.showToast('嗯，我一直在呢~')
+              const sig = this.canonicalPayloadKey(parsed)
+              if (!sig || sig !== this.lastPadJson) {
+                this.lastPadJson = sig
+                this.applyPadData(parsed)
+                this.saveCachedPad(parsed)
+              }
+              if (showSyncHint) this.showToast('v0.16 已同步~')
+            } catch (e) {}
+          }
+        },
+        fail: () => { this.syncing = false }
+      })
+    } catch (e) { this.syncing = false }
+  },
+
+  fetchWorld(showHint) {
+    if (this.worldSyncing || !API_BASE || !WRIST_TOKEN) return
+    this.worldSyncing = true
+    try {
+      fetch.fetch({
+        url: API_BASE + '/world',
+        method: 'GET',
+        header: this.makeHeaders(false),
+        responseType: 'text',
+        success: (res) => {
+          this.worldSyncing = false
+          if (res && res.code === 200 && res.data) {
+            try {
+              const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+              const sig = this.canonicalPayloadKey(parsed)
+              if (!sig || sig !== this.lastWorldJson) {
+                this.lastWorldJson = sig
+                this.applyWorldData(parsed)
+                this.saveCachedWorld(parsed)
+              } else if (parsed && parsed.activity && parsed.activity.mode === 'music' && parsed.lyrics) {
+                this.applyLyricsData(parsed.lyrics)
+                this.refreshVisuals()
+              }
+              if (showHint) this.showSubFeedback('星海世界与手账已同步~')
             } catch (e) {}
           }
         },
         fail: () => {
-          this.syncing = false
+          this.worldSyncing = false
+          if (showHint) this.showSubFeedback('离线中，正在使用缓存数据')
+        }
+      })
+    } catch (e) { this.worldSyncing = false }
+  },
+
+  fetchMind(showHint) {
+    if (this.mindSyncing || !API_BASE || !WRIST_TOKEN) return
+    this.mindSyncing = true
+    try {
+      fetch.fetch({
+        url: API_BASE + '/mind',
+        method: 'GET',
+        header: this.makeHeaders(false),
+        responseType: 'text',
+        success: (res) => {
+          this.mindSyncing = false
+          if (res && res.code === 200 && res.data) {
+            try {
+              const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+              this.lastMindFetchMs = Date.now()
+              const sig = this.canonicalPayloadKey(parsed)
+              if (!sig || sig !== this.lastMindJson) {
+                this.lastMindJson = sig
+                this.applyMindData(parsed)
+                this.saveCachedMind(parsed)
+              }
+              if (showHint) this.showSubFeedback('小好奇与成长记忆已同步~')
+            } catch (e) {}
+          }
+        },
+        fail: () => {
+          this.mindSyncing = false
+        }
+      })
+    } catch (e) { this.mindSyncing = false }
+  },
+
+  collectOrbAt(index) {
+    this.bumpScreenAwake()
+    const list = Array.isArray(this.worldOrbs) ? this.worldOrbs : []
+    const orb = list[index]
+    if (!orb || !orb.id || this.collectingIds[orb.id]) return
+    this.buzz()
+    const eid = String(orb.id)
+    this.collectingIds[eid] = true
+
+    // Optimistic pop + celebratory firework
+    this.worldOrbs = list.filter((x) => x && x.id !== eid)
+    this.syncOrbSlots()
+    this.triggerFullScreenFx('firework')
+    this.showToast(String(orb.pop_text || ('收下一颗星砂 +' + (orb.reward || 10) + '★')))
+
+    if (!API_BASE || !WRIST_TOKEN) return
+    try {
+      fetch.fetch({
+        url: API_BASE + '/world/collect',
+        method: 'POST',
+        header: this.makeHeaders(true),
+        data: JSON.stringify({
+          event_id: eid,
+          request_id: this.makeReqId('orb')
+        }),
+        responseType: 'text',
+        success: (res) => {
+          if (res && res.code === 200 && res.data) {
+            try {
+              const ack = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+              if (ack && typeof ack.stardust_total === 'number') {
+                this.stardustTotal = ack.stardust_total
+                if (typeof ack.bond_level === 'number') this.bondLevel = ack.bond_level
+                if (ack.bond_title) this.bondTitle = String(ack.bond_title)
+                if (typeof ack.next_level_stardust === 'number') this.nextLevelStardust = ack.next_level_stardust
+                this.updateBondBar()
+              }
+              if (ack && ack.ack_line) this.showToast(String(ack.ack_line))
+              this.fetchWorld(false)
+            } catch (e) {}
+          } else {
+            delete this.collectingIds[eid]
+            this.fetchWorld(false)
+          }
+        },
+        fail: () => {
+          delete this.collectingIds[eid]
+          this.showToast('待连网后同步这颗星砂~')
         }
       })
     } catch (e) {
-      this.syncing = false
+      delete this.collectingIds[eid]
     }
   },
+
+  onCollectOrb0() { this.collectOrbAt(0) },
+  onCollectOrb1() { this.collectOrbAt(1) },
+  onCollectOrb2() { this.collectOrbAt(2) },
 
   sendDecision(reqId, kind, targetId, decision, retriesLeft) {
     if (!API_BASE || !WRIST_TOKEN) return
@@ -458,10 +1779,7 @@ export default {
       fetch.fetch({
         url: API_BASE + '/decide',
         method: 'POST',
-        header: {
-          Authorization: 'Bearer ' + WRIST_TOKEN,
-          'Content-Type': 'application/json'
-        },
+        header: this.makeHeaders(true),
         data: payload,
         responseType: 'text',
         success: (res) => {
@@ -471,6 +1789,7 @@ export default {
               const ack = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
               if (ack && ack.ack_line) this.showToast(String(ack.ack_line))
               this.fetchPad(false)
+              this.fetchWorld(false)
             } catch (e) {}
           } else if (res && res.code >= 500 && retriesLeft > 0) {
             setTimeout(() => this.sendDecision(reqId, kind, targetId, decision, retriesLeft - 1), 800)
@@ -483,47 +1802,226 @@ export default {
           }
         }
       })
+    } catch (e) { this.submitting = false }
+  },
+
+  submitQaAnswer(answer) {
+    this.bumpScreenAwake()
+    if (!this.hasQaCard || this.qaSubmitting || !API_BASE || !WRIST_TOKEN) return
+    const card = this.qaQuestions[0]
+    if (!card) return
+    this.buzz()
+    this.qaSubmitting = true
+
+    const remaining = this.qaQuestions.slice(1)
+    this.qaQuestions = remaining
+    this.qaAnsweredToday = this.qaAnsweredToday + 1
+    this.qaAnsweredTotal = this.qaAnsweredTotal + 1
+    this.syncCurrentQaCard()
+
+    const optimistic = answer === 'yes'
+      ? '好耶记下啦 +5★，今晚写进记忆~'
+      : (answer === 'no' ? '收到纠正 +5★，绝不瞎猜啦~' : '懂啦看情况 +5★，不死记硬规矩~')
+    this.showSubFeedback(optimistic)
+
+    const body = JSON.stringify({
+      question_id: String(card.id || ''),
+      tag: String(card.tag || ''),
+      question: String(card.question || ''),
+      context: String(card.context || ''),
+      answer: answer,
+      request_id: this.makeReqId('qa')
+    })
+    try {
+      fetch.fetch({
+        url: API_BASE + '/qa/answer',
+        method: 'POST',
+        header: this.makeHeaders(true),
+        data: body,
+        responseType: 'text',
+        success: (res) => {
+          this.qaSubmitting = false
+          if (res && res.code === 200 && res.data) {
+            try {
+              const ack = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+              if (ack && typeof ack.answered_today === 'number') this.qaAnsweredToday = ack.answered_today
+              if (ack && typeof ack.answered_total === 'number') this.qaAnsweredTotal = ack.answered_total
+              if (ack && typeof ack.stardust_total === 'number') {
+                this.stardustTotal = ack.stardust_total
+                if (typeof ack.bond_level === 'number') this.bondLevel = ack.bond_level
+                if (ack.bond_title) this.bondTitle = String(ack.bond_title)
+                this.updateBondBar()
+              }
+              this.syncCurrentQaCard()
+              this.showSubFeedback(String((ack && ack.ack_line) || optimistic))
+            } catch (e) {}
+          } else {
+            this.qaQuestions = [card].concat(this.qaQuestions)
+            this.qaAnsweredToday = Math.max(0, this.qaAnsweredToday - 1)
+            this.qaAnsweredTotal = Math.max(0, this.qaAnsweredTotal - 1)
+            this.syncCurrentQaCard()
+            this.showSubFeedback('记录失败，稍后重试')
+          }
+        },
+        fail: () => {
+          this.qaSubmitting = false
+          this.qaQuestions = [card].concat(this.qaQuestions)
+          this.qaAnsweredToday = Math.max(0, this.qaAnsweredToday - 1)
+          this.qaAnsweredTotal = Math.max(0, this.qaAnsweredTotal - 1)
+          this.syncCurrentQaCard()
+          this.showSubFeedback('网络暂未连上，稍后再点~')
+        }
+      })
     } catch (e) {
-      this.submitting = false
+      this.qaSubmitting = false
+      this.qaQuestions = [card].concat(this.qaQuestions)
+      this.qaAnsweredToday = Math.max(0, this.qaAnsweredToday - 1)
+      this.qaAnsweredTotal = Math.max(0, this.qaAnsweredTotal - 1)
+      this.syncCurrentQaCard()
+    }
+  },
+
+  onQaYes() { this.submitQaAnswer('yes') },
+  onQaUnsure() { this.submitQaAnswer('unsure') },
+  onQaNo() { this.submitQaAnswer('no') },
+
+  onRefreshAll() {
+    this.bumpScreenAwake()
+    this.buzz()
+    this.fetchWorld(true)
+    if (this.pageIdx === 1 || this.pageIdx === 2) {
+      this.fetchMind(false)
+    }
+    this.fetchPad(false)
+  },
+
+  onTapStage() {
+    this.bumpScreenAwake()
+    if (this.hasProposal) {
+      this.onPokePeek()
+    } else if (this.confirmSlot === null) {
+      this.onPokeHero()
     }
   },
 
   onRefreshPad() {
+    this.bumpScreenAwake()
     this.buzz()
+    this.triggerFullScreenFx(this.activeMood)
+    this.fetchWorld(false)
     this.fetchPad(true)
   },
 
-  onPokeHero() {
+  onTapTopPill() {
+    this.bumpScreenAwake()
+    if (this.hasProposal) return
+    if (this.activityMode === 'music' || this.activityMode === 'watching' || this.activityMode === 'delivery' || this.fogLevel > 0) {
+      this.onRefreshPad()
+      return
+    }
+    this.onCycleAmbientMood()
+  },
+
+  onCycleAmbientMood() {
+    if (this.hasProposal) return
     this.buzz()
-    this.pokeIdx = (this.pokeIdx + 1) % POKE_CYCLE.length
+    if (this.pokeTimer) {
+      clearTimeout(this.pokeTimer)
+      this.pokeTimer = null
+    }
+    this.pokeIdx = -1
+    const cur = this.normalizeMood(this.activeMood, 'calm')
+    const idx = AMBIENT_ORDER.indexOf(cur)
+    const nextMood = AMBIENT_ORDER[(idx + 1) % AMBIENT_ORDER.length]
+    this.holdAmbientMood(nextMood, 1200)
     this.refreshVisuals()
+    this.triggerFullScreenFx(nextMood)
+  },
+
+  onPokeHero() {
+    this.bumpScreenAwake()
+    const nowMs = Date.now()
+
+    // Silent rub-tap wake fallback when screen is foggy (3 taps within 3s)
+    if (this.fogLevel > 0) {
+      if (nowMs - this.lastFogTapMs < 3000) {
+        this.fogTapCount += 1
+      } else {
+        this.fogTapCount = 1
+      }
+      this.lastFogTapMs = nowMs
+      if (this.fogTapCount >= 3) {
+        this.triggerMotionWake('rub_tap')
+        return
+      }
+      this.buzz()
+      this.triggerFullScreenFx('calm')
+      this.showToast('再点 ' + (3 - this.fogTapCount) + ' 下或甩甩手腕擦雾~')
+      return
+    }
+
+    // Special playful music reaction when listening together
+    if (this.activityMode === 'music') {
+      this.buzz()
+      this.triggerFullScreenFx('music')
+      this.showToast('跟着节奏一起摇摆呀~')
+      return
+    }
+
+    this.buzz()
+    if (nowMs - this.lastTapMs < 3500) {
+      this.rapidTapCount += 1
+    } else {
+      this.rapidTapCount = 1
+    }
+    this.lastTapMs = nowMs
+
+    if (this.rapidTapCount >= 3 && this.pokeIdx !== POKE_CYCLE.length - 1) {
+      this.pokeIdx = POKE_CYCLE.length - 1
+      this.rapidTapCount = 0
+    } else {
+      this.pokeIdx = (this.pokeIdx + 1) % POKE_CYCLE.length
+    }
+
+    const item = POKE_CYCLE[this.pokeIdx]
+    this.holdAmbientMood(item.mood, 480)
+    this.refreshVisuals()
+    this.triggerFullScreenFx(item.mood)
+
     if (this.pokeTimer) clearTimeout(this.pokeTimer)
     this.pokeTimer = setTimeout(() => {
       this.pokeIdx = -1
       this.refreshVisuals()
       this.pokeTimer = null
-    }, 2800)
+    }, 4200)
   },
 
   onPokePeek() {
+    this.bumpScreenAwake()
     this.buzz()
+    this.triggerFullScreenFx(this.propMood)
     this.showToast('想好了告诉我一声就行~')
   },
 
   onTapApprove() {
+    this.bumpScreenAwake()
     if (!this.proposal || this.submitting) return
     this.buzz()
     const pid = String(this.proposal.proposal_id || '')
+    this.holdAmbientMood('salute', 600)
     this.clearProposalLocal()
+    this.triggerFullScreenFx('salute')
     this.showToast('好呀，交给我去弄~')
     this.sendDecision(this.makeReqId('dec'), 'proposal', pid, 'approve', 1)
   },
 
   onTapReject() {
+    this.bumpScreenAwake()
     if (!this.proposal || this.submitting) return
     this.buzz()
     const pid = String(this.proposal.proposal_id || '')
     this.clearProposalLocal()
+    this.triggerFullScreenFx('calm')
     this.showToast('嗯嗯，那先不管啦')
     this.sendDecision(this.makeReqId('dec'), 'proposal', pid, 'reject', 1)
   },
@@ -537,12 +2035,17 @@ export default {
   },
 
   handleSlotTap(slot) {
+    this.bumpScreenAwake()
     if (this.submitting) return
     this.buzz()
     if (slot.confirm !== false) {
       this.confirmSlot = slot
+      this.unsubscribeShakeSensor()
       return
     }
+    this.holdAmbientMood('salute', 600)
+    this.refreshVisuals()
+    this.triggerFullScreenFx('salute')
     this.showToast('好哒，这就悄悄去弄~')
     this.sendDecision(this.makeReqId('slot'), 'slot', String(slot.slot_id), 'trigger', 1)
   },
@@ -550,14 +2053,19 @@ export default {
   onConfirmSlot() {
     const slot = this.confirmSlot
     this.confirmSlot = null
+    this.syncSensorSubscription()
     if (!slot || this.submitting) return
     this.buzz()
+    this.holdAmbientMood('salute', 600)
+    this.refreshVisuals()
+    this.triggerFullScreenFx('salute')
     this.showToast('好哒，这就悄悄去弄~')
     this.sendDecision(this.makeReqId('slot'), 'slot', String(slot.slot_id), 'trigger', 1)
   },
 
   onCancelConfirm() {
     this.confirmSlot = null
+    this.syncSensorSubscription()
   },
 
   onNoop() {}
@@ -572,7 +2080,7 @@ export default {
   background-color: #040409;
 }
 
-.bg-layer {
+.pager {
   position: absolute;
   left: 0px;
   top: 0px;
@@ -580,516 +2088,767 @@ export default {
   height: 514px;
 }
 
-/* 顶部无框极轻状态栏 */
+.page-slide {
+  position: relative;
+  width: 432px;
+  height: 514px;
+  background-color: #040409;
+}
+
+.slide-qa { background-color: #070616; }
+.slide-memory { background-color: #090619; }
+
+.full-layer {
+  position: absolute;
+  left: 0px;
+  top: 0px;
+  width: 432px;
+  height: 514px;
+}
+
+/* 底部 3 页星光指示点（严格 <= 458px 避让底弧） */
+.page-dots {
+  position: absolute;
+  left: 0px;
+  top: 448px;
+  width: 432px;
+  height: 10px;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+}
+
+.pdot {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background-color: rgba(226, 214, 255, 0.28);
+  margin-left: 4px;
+  margin-right: 4px;
+}
+
+.pdot-active {
+  width: 16px;
+  height: 5px;
+  border-radius: 3px;
+  background-color: #c4b5fd;
+  margin-left: 4px;
+  margin-right: 4px;
+}
+
+/* ==========================================
+   L1: 气象 / 音乐实时环境动效覆层（仅 1 层无限循环）
+   ========================================== */
+@keyframes starTwinkle {
+  0% { opacity: 0.24; }
+  50% { opacity: 0.94; }
+  100% { opacity: 0.24; }
+}
+
+@keyframes snowDrift {
+  0% { opacity: 0.35; transform: translateY(-16px); }
+  50% { opacity: 0.96; transform: translateY(8px); }
+  100% { opacity: 0.35; transform: translateY(26px); }
+}
+
+@keyframes rainFall {
+  0% { opacity: 0.28; transform: translateY(-22px); }
+  50% { opacity: 0.92; transform: translateY(10px); }
+  100% { opacity: 0.28; transform: translateY(34px); }
+}
+
+@keyframes notesFloat {
+  0% { opacity: 0.42; transform: translateY(12px); }
+  50% { opacity: 0.98; transform: translateY(-8px); }
+  100% { opacity: 0.42; transform: translateY(12px); }
+}
+
+@keyframes sunBreathe {
+  0% { opacity: 0.45; }
+  50% { opacity: 0.92; }
+  100% { opacity: 0.45; }
+}
+
+.fx-ambient { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; animation-name: starTwinkle; animation-duration: 4200ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.fx-snow-drift { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; animation-name: snowDrift; animation-duration: 5400ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.fx-rain-fall { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; animation-name: rainFall; animation-duration: 1800ms; animation-iteration-count: infinite; animation-timing-function: linear; }
+.fx-notes-float { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; animation-name: notesFloat; animation-duration: 2400ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.fx-sun-breathe { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; animation-name: sunBreathe; animation-duration: 4800ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+
+/* L5: 瞬态烟花与点击光波（严格 1240ms 复位防残留） */
+@keyframes fullBurstA { 0% { opacity: 0; } 20% { opacity: 1; } 65% { opacity: 0.78; } 100% { opacity: 0; } }
+@keyframes fullBurstB { 0% { opacity: 0; } 20% { opacity: 1; } 65% { opacity: 0.78; } 100% { opacity: 0; } }
+@keyframes fullRiseA { 0% { opacity: 0; transform: translateY(24px); } 22% { opacity: 1; transform: translateY(4px); } 70% { opacity: 0.85; transform: translateY(-10px); } 100% { opacity: 0; transform: translateY(-22px); } }
+@keyframes fullRiseB { 0% { opacity: 0; transform: translateY(24px); } 22% { opacity: 1; transform: translateY(4px); } 70% { opacity: 0.85; transform: translateY(-10px); } 100% { opacity: 0; transform: translateY(-22px); } }
+@keyframes fullFlashA { 0% { opacity: 0; } 22% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes fullFlashB { 0% { opacity: 0; } 22% { opacity: 1; } 100% { opacity: 0; } }
+
+.fx-burst-idle { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; }
+.fx-burst-a { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullBurstA; animation-duration: 1200ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.fx-burst-b { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullBurstB; animation-duration: 1200ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.fx-rise-idle { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; }
+.fx-rise-a { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullRiseA; animation-duration: 1200ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.fx-rise-b { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullRiseB; animation-duration: 1200ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.tap-flash-idle { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; }
+.tap-flash-a { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullFlashA; animation-duration: 820ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.tap-flash-b { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullFlashB; animation-duration: 820ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+
+/* ==========================================
+   L3: 漂浮星砂球（四角安全轨，绝不挡脸）
+   ========================================== */
+.orb-slot-0 { position: absolute; left: 24px; top: 132px; width: 64px; height: 74px; flex-direction: column; align-items: center; justify-content: flex-start; }
+.orb-slot-1 { position: absolute; left: 344px; top: 132px; width: 64px; height: 74px; flex-direction: column; align-items: center; justify-content: flex-start; }
+.orb-slot-2 { position: absolute; left: 344px; top: 256px; width: 64px; height: 74px; flex-direction: column; align-items: center; justify-content: flex-start; }
+
+.orb-img {
+  width: 54px;
+  height: 54px;
+}
+
+.orb-lbl {
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: bold;
+  color: rgba(244, 238, 255, 0.92);
+  text-align: center;
+}
+
+/* ==========================================
+   顶部微栏与时钟
+   ========================================== */
 .top-micro {
   position: absolute;
-  left: 48px;
-  top: 22px;
-  width: 336px;
-  height: 24px;
+  left: 34px;
+  top: 18px;
+  width: 364px;
+  height: 28px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
 }
 
-.tm-batt {
-  flex-direction: row;
-  align-items: center;
+.tm-batt { flex-direction: row; align-items: center; }
+.tm-dot { width: 6px; height: 6px; border-radius: 3px; background-color: #6ee7b7; margin-right: 6px; }
+.tm-batt-txt { font-size: 14px; font-weight: bold; color: rgba(235, 230, 255, 0.78); }
+
+@keyframes dotPulse {
+  0% { opacity: 0.45; }
+  50% { opacity: 1; }
+  100% { opacity: 0.45; }
 }
 
-.tm-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-  background-color: #6ee7b7;
+.mood-pill {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding-left: 10px;
+  padding-right: 11px;
+  border-radius: 13px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border-width: 1px;
+  border-color: rgba(226, 214, 255, 0.18);
+}
+
+.mood-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
   margin-right: 6px;
 }
 
-.tm-batt-txt {
-  font-size: 14px;
+.mood-txt {
+  font-size: 13px;
   font-weight: bold;
-  color: rgba(235, 230, 255, 0.74);
-}
-
-.tm-right {
-  font-size: 14px;
-  font-weight: bold;
-  color: rgba(214, 206, 250, 0.68);
-}
-
-/* ==========================================
-   居中时钟（随场景轻重自适应字号）
-   ========================================== */
-.clock-large {
-  position: absolute;
-  left: 0px;
-  top: 52px;
-  width: 432px;
-  flex-direction: column;
-  align-items: center;
-}
-
-.clock-mid {
-  position: absolute;
-  left: 0px;
-  top: 48px;
-  width: 432px;
-  flex-direction: column;
-  align-items: center;
-}
-
-.clock-compact {
-  position: absolute;
-  left: 0px;
-  top: 42px;
-  width: 432px;
-  flex-direction: column;
-  align-items: center;
-}
-
-.clock-compact-slots {
-  position: absolute;
-  left: 0px;
-  top: 40px;
-  width: 432px;
-  flex-direction: column;
-  align-items: center;
-}
-
-.clock-row {
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-}
-
-.clock-hh-lg {
-  font-size: 62px;
-  font-weight: bold;
-  color: #ffffff;
-}
-
-.clock-col-lg {
-  font-size: 50px;
-  color: #c0a8ff;
-  margin-left: 3px;
-  margin-right: 3px;
-  opacity: 1;
-}
-
-.clock-col-lg-dim {
-  font-size: 50px;
-  color: #c0a8ff;
-  margin-left: 3px;
-  margin-right: 3px;
-  opacity: 0.34;
-}
-
-.clock-mm-lg {
-  font-size: 62px;
-  color: #f0ebff;
-}
-
-.clock-hh-sm {
-  font-size: 42px;
-  font-weight: bold;
-  color: #ffffff;
-}
-
-.clock-col-sm {
-  font-size: 34px;
-  color: #c0a8ff;
-  margin-left: 2px;
-  margin-right: 2px;
-  opacity: 1;
-}
-
-.clock-col-sm-dim {
-  font-size: 34px;
-  color: #c0a8ff;
-  margin-left: 2px;
-  margin-right: 2px;
-  opacity: 0.34;
-}
-
-.clock-mm-sm {
-  font-size: 42px;
-  color: #f0ebff;
-}
-
-/* ==========================================
-   超大主角立绘（柔和呼吸浮空）
-   ========================================== */
-@keyframes floatSoft {
-  0% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-5px);
-  }
-  100% {
-    transform: translateY(0px);
-  }
-}
-
-.hero-quiet-free {
-  position: absolute;
-  left: 50px;
-  top: 146px;
-  width: 332px;
-  height: 332px;
-  animation-name: floatSoft;
-  animation-duration: 3800ms;
-  animation-iteration-count: infinite;
-  animation-timing-function: ease-in-out;
-}
-
-.hero-quiet-slots {
-  position: absolute;
-  left: 66px;
-  top: 126px;
-  width: 300px;
-  height: 300px;
-  animation-name: floatSoft;
-  animation-duration: 3800ms;
-  animation-iteration-count: infinite;
-  animation-timing-function: ease-in-out;
-}
-
-.hero-expr-free {
-  position: absolute;
-  left: 66px;
-  top: 100px;
-  width: 300px;
-  height: 300px;
-  animation-name: floatSoft;
-  animation-duration: 3800ms;
-  animation-iteration-count: infinite;
-  animation-timing-function: ease-in-out;
-}
-
-.hero-expr-slots {
-  position: absolute;
-  left: 78px;
-  top: 96px;
-  width: 276px;
-  height: 276px;
-  animation-name: floatSoft;
-  animation-duration: 3800ms;
-  animation-iteration-count: infinite;
-  animation-timing-function: ease-in-out;
-}
-
-.prop-hero {
-  position: absolute;
-  left: 74px;
-  top: 30px;
-  width: 284px;
-  height: 284px;
-  animation-name: floatSoft;
-  animation-duration: 3800ms;
-  animation-iteration-count: infinite;
-  animation-timing-function: ease-in-out;
-}
-
-/* ==========================================
-   底部丝滑渐隐暗幕（1:1 原尺寸 432x260，零裁切零接缝，绝不压暗笑脸）
-   ========================================== */
-.scrim-prop {
-  position: absolute;
-  left: 0px;
-  top: 254px;
-  width: 432px;
-  height: 260px;
-}
-
-.scrim-expr-free {
-  position: absolute;
-  left: 0px;
-  top: 254px;
-  width: 432px;
-  height: 260px;
-}
-
-.scrim-expr-slots {
-  position: absolute;
-  left: 0px;
-  top: 254px;
-  width: 432px;
-  height: 260px;
-}
-
-.scrim-slots {
-  position: absolute;
-  left: 0px;
-  top: 364px;
-  width: 432px;
-  height: 150px;
-}
-
-/* ==========================================
-   零对话框自然说话文字区
-   ========================================== */
-.voice-box-free {
-  position: absolute;
-  left: 34px;
-  top: 356px;
-  width: 364px;
-  height: 112px;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-}
-
-.voice-txt-free {
-  width: 364px;
-  font-size: 20px;
-  font-weight: bold;
-  line-height: 30px;
-  color: #ffffff;
-  text-align: center;
-  lines: 3;
-  text-overflow: ellipsis;
-}
-
-.voice-box-slots {
-  position: absolute;
-  left: 34px;
-  top: 318px;
-  width: 364px;
-  height: 82px;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-}
-
-.voice-txt-slots {
-  width: 364px;
-  font-size: 19px;
-  font-weight: bold;
-  line-height: 27px;
-  color: #ffffff;
-  text-align: center;
-  lines: 2;
-  text-overflow: ellipsis;
-}
-
-/* 提议态自然说话区（零卡片盒、零进度条、零免责声明） */
-.prop-voice {
-  position: absolute;
-  left: 34px;
-  top: 266px;
-  width: 364px;
-  height: 132px;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-}
-
-.prop-title {
-  width: 364px;
-  font-size: 23px;
-  font-weight: bold;
-  line-height: 32px;
-  color: #ffffff;
-  text-align: center;
-  lines: 2;
-  text-overflow: ellipsis;
-}
-
-.prop-summary {
-  width: 352px;
-  margin-top: 8px;
-  font-size: 16px;
-  line-height: 24px;
-  color: rgba(232, 226, 255, 0.86);
-  text-align: center;
-  lines: 2;
-  text-overflow: ellipsis;
-}
-
-/* 底部极轻动态槽（去圆点、扁平结构防 Vela 动态切槽丢层） */
-.slots-bar-single {
-  position: absolute;
-  left: 36px;
-  top: 414px;
-  width: 360px;
-  height: 46px;
-  flex-direction: row;
-  justify-content: center;
-  align-items: center;
-}
-
-.slots-bar-dual {
-  position: absolute;
-  left: 36px;
-  top: 414px;
-  width: 360px;
-  height: 46px;
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.slot-single-btn {
-  width: 228px;
-  height: 46px;
-  border-radius: 23px;
-  background-color: rgba(255, 255, 255, 0.09);
-  border-width: 1px;
-  border-color: rgba(224, 214, 255, 0.16);
-  justify-content: center;
-  align-items: center;
-}
-
-.slot-single-btn:active {
-  background-color: rgba(167, 139, 250, 0.28);
-}
-
-.slot-dual-btn {
-  width: 172px;
-  height: 46px;
-  border-radius: 23px;
-  background-color: rgba(255, 255, 255, 0.09);
-  border-width: 1px;
-  border-color: rgba(224, 214, 255, 0.16);
-  justify-content: center;
-  align-items: center;
-}
-
-.slot-dual-btn:active {
-  background-color: rgba(167, 139, 250, 0.28);
-}
-
-.slot-btn-txt {
-  font-size: 18px;
-  font-weight: bold;
-  color: #f5f2ff;
+  color: rgba(244, 238, 255, 0.92);
   lines: 1;
   text-overflow: ellipsis;
 }
 
-/* 底部轻盈双回应（提议态 & 确认层共用） */
-.reply-row {
+.tm-right { font-size: 14px; font-weight: bold; color: rgba(214, 206, 250, 0.72); }
+.prop-whisper-top { font-size: 13px; font-weight: bold; color: #f4e8ff; lines: 1; text-overflow: ellipsis; }
+
+.clock-free { position: absolute; left: 0px; top: 48px; width: 432px; flex-direction: column; align-items: center; }
+.clock-slots { position: absolute; left: 0px; top: 44px; width: 432px; flex-direction: column; align-items: center; }
+.clock-row { flex-direction: row; align-items: center; justify-content: center; }
+.clock-hh-lg { font-size: 58px; font-weight: bold; color: #ffffff; }
+.clock-mm-lg { font-size: 58px; font-weight: normal; color: rgba(242, 236, 255, 0.94); }
+.clock-col-lg { font-size: 50px; font-weight: bold; color: #c4b5fd; margin-left: 4px; margin-right: 4px; }
+.clock-col-lg-dim { font-size: 50px; font-weight: bold; color: rgba(196, 181, 253, 0.34); margin-left: 4px; margin-right: 4px; }
+.clock-hh-sm { font-size: 46px; font-weight: bold; color: #ffffff; }
+.clock-mm-sm { font-size: 46px; font-weight: normal; color: rgba(242, 236, 255, 0.94); }
+.clock-col-sm { font-size: 40px; font-weight: bold; color: #c4b5fd; margin-left: 3px; margin-right: 3px; }
+.clock-col-sm-dim { font-size: 40px; font-weight: bold; color: rgba(196, 181, 253, 0.34); margin-left: 3px; margin-right: 3px; }
+
+/* ==========================================
+   L2: 立绘动效（严格 256x256 1:1 原生像素零缩放，切屏自动静止）
+   ========================================== */
+@keyframes floatSoft { 0% { transform: translateY(0px); } 50% { transform: translateY(-6px); } 100% { transform: translateY(0px); } }
+@keyframes floatHappy { 0% { transform: translateY(0px); } 50% { transform: translateY(-9px); } 100% { transform: translateY(0px); } }
+@keyframes floatShy { 0% { transform: translateY(0px); } 50% { transform: translateY(-4px); } 100% { transform: translateY(0px); } }
+@keyframes floatSleepy { 0% { transform: translateY(0px); } 50% { transform: translateY(4px); } 100% { transform: translateY(0px); } }
+@keyframes floatPlayful { 0% { transform: translateY(0px); } 50% { transform: translateY(-8px); } 100% { transform: translateY(0px); } }
+@keyframes musicSway {
+  0% { transform: translateX(-7px) translateY(0px); }
+  50% { transform: translateX(7px) translateY(-6px); }
+  100% { transform: translateX(-7px) translateY(0px); }
+}
+@keyframes heroPopA { 0% { transform: translateY(0px); } 30% { transform: translateY(-16px); } 65% { transform: translateY(3px); } 100% { transform: translateY(0px); } }
+@keyframes heroPopB { 0% { transform: translateY(0px); } 30% { transform: translateY(-16px); } 65% { transform: translateY(3px); } 100% { transform: translateY(0px); } }
+
+.hero-free-static { position: absolute; left: 88px; top: 126px; width: 256px; height: 256px; }
+.hero-free-soft { position: absolute; left: 88px; top: 126px; width: 256px; height: 256px; animation-name: floatSoft; animation-duration: 3600ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-free-happy { position: absolute; left: 88px; top: 126px; width: 256px; height: 256px; animation-name: floatHappy; animation-duration: 2400ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-free-shy { position: absolute; left: 88px; top: 126px; width: 256px; height: 256px; animation-name: floatShy; animation-duration: 3200ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-free-sleepy { position: absolute; left: 88px; top: 126px; width: 256px; height: 256px; animation-name: floatSleepy; animation-duration: 4800ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-free-playful { position: absolute; left: 88px; top: 126px; width: 256px; height: 256px; animation-name: floatPlayful; animation-duration: 2400ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-free-sway { position: absolute; left: 88px; top: 126px; width: 256px; height: 256px; animation-name: musicSway; animation-duration: 1800ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-free-pop-a { position: absolute; left: 88px; top: 126px; width: 256px; height: 256px; animation-name: heroPopA; animation-duration: 560ms; animation-iteration-count: 1; animation-timing-function: ease-out; }
+.hero-free-pop-b { position: absolute; left: 88px; top: 126px; width: 256px; height: 256px; animation-name: heroPopB; animation-duration: 560ms; animation-iteration-count: 1; animation-timing-function: ease-out; }
+
+.hero-slots-static { position: absolute; left: 88px; top: 98px; width: 256px; height: 256px; }
+.hero-slots-soft { position: absolute; left: 88px; top: 98px; width: 256px; height: 256px; animation-name: floatSoft; animation-duration: 3600ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-slots-happy { position: absolute; left: 88px; top: 98px; width: 256px; height: 256px; animation-name: floatHappy; animation-duration: 2400ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-slots-shy { position: absolute; left: 88px; top: 98px; width: 256px; height: 256px; animation-name: floatShy; animation-duration: 3200ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-slots-sleepy { position: absolute; left: 88px; top: 98px; width: 256px; height: 256px; animation-name: floatSleepy; animation-duration: 4800ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-slots-playful { position: absolute; left: 88px; top: 98px; width: 256px; height: 256px; animation-name: floatPlayful; animation-duration: 2400ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-slots-sway { position: absolute; left: 88px; top: 98px; width: 256px; height: 256px; animation-name: musicSway; animation-duration: 1800ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.hero-slots-pop-a { position: absolute; left: 88px; top: 98px; width: 256px; height: 256px; animation-name: heroPopA; animation-duration: 560ms; animation-iteration-count: 1; animation-timing-function: ease-out; }
+.hero-slots-pop-b { position: absolute; left: 88px; top: 98px; width: 256px; height: 256px; animation-name: heroPopB; animation-duration: 560ms; animation-iteration-count: 1; animation-timing-function: ease-out; }
+
+.prop-hero-static { position: absolute; left: 88px; top: 26px; width: 256px; height: 256px; }
+.prop-hero-soft { position: absolute; left: 88px; top: 26px; width: 256px; height: 256px; animation-name: floatSoft; animation-duration: 3600ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.prop-hero-pop-a { position: absolute; left: 88px; top: 26px; width: 256px; height: 256px; animation-name: heroPopA; animation-duration: 560ms; animation-iteration-count: 1; animation-timing-function: ease-out; }
+.prop-hero-pop-b { position: absolute; left: 88px; top: 26px; width: 256px; height: 256px; animation-name: heroPopB; animation-duration: 560ms; animation-iteration-count: 1; animation-timing-function: ease-out; }
+
+.scrim-prop { position: absolute; left: 0px; top: 232px; width: 432px; height: 282px; }
+.scrim-voice { position: absolute; left: 0px; top: 294px; width: 432px; height: 220px; }
+.scrim-slots { position: absolute; left: 0px; top: 364px; width: 432px; height: 150px; }
+
+.voice-box-free { position: absolute; left: 30px; top: 382px; width: 372px; height: 64px; flex-direction: column; justify-content: center; align-items: center; }
+.voice-txt-free { width: 372px; font-size: 19px; font-weight: bold; line-height: 27px; color: #ffffff; text-align: center; lines: 2; text-overflow: ellipsis; }
+.voice-box-slots { position: absolute; left: 30px; top: 332px; width: 372px; height: 72px; flex-direction: column; justify-content: center; align-items: center; }
+.voice-txt-slots { width: 372px; font-size: 18px; font-weight: bold; line-height: 25px; color: #ffffff; text-align: center; lines: 2; text-overflow: ellipsis; }
+
+/* 实时同步双行滚歌词区 */
+.lyric-box-free { position: absolute; left: 26px; top: 382px; width: 380px; height: 60px; flex-direction: column; justify-content: center; align-items: center; }
+.lyric-box-slots { position: absolute; left: 26px; top: 344px; width: 380px; height: 62px; flex-direction: column; justify-content: center; align-items: center; }
+.lyric-cur { width: 380px; font-size: 19px; font-weight: bold; line-height: 26px; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
+.lyric-next { width: 372px; margin-top: 3px; font-size: 14px; font-weight: normal; line-height: 20px; color: rgba(226, 212, 255, 0.74); text-align: center; lines: 1; text-overflow: ellipsis; }
+
+.prop-voice { position: absolute; left: 34px; top: 278px; width: 364px; height: 122px; flex-direction: column; justify-content: center; align-items: center; }
+.prop-title { width: 364px; font-size: 23px; font-weight: bold; line-height: 32px; color: #ffffff; text-align: center; lines: 2; text-overflow: ellipsis; }
+.prop-summary { width: 352px; margin-top: 8px; font-size: 16px; line-height: 24px; color: rgba(232, 226, 255, 0.88); text-align: center; lines: 2; text-overflow: ellipsis; }
+
+.slots-bar-single { position: absolute; left: 36px; top: 414px; width: 360px; height: 46px; flex-direction: row; justify-content: center; align-items: center; }
+.slots-bar-dual { position: absolute; left: 36px; top: 414px; width: 360px; height: 46px; flex-direction: row; justify-content: space-between; align-items: center; }
+.slot-single-btn { width: 228px; height: 46px; border-radius: 23px; background-color: rgba(132, 110, 255, 0.16); border-width: 1px; border-color: rgba(214, 198, 255, 0.28); justify-content: center; align-items: center; }
+.slot-single-btn:active { background-color: rgba(167, 139, 250, 0.34); }
+.slot-dual-btn { width: 172px; height: 46px; border-radius: 23px; background-color: rgba(132, 110, 255, 0.16); border-width: 1px; border-color: rgba(214, 198, 255, 0.28); justify-content: center; align-items: center; }
+.slot-dual-btn:active { background-color: rgba(167, 139, 250, 0.34); }
+.slot-btn-txt { font-size: 18px; font-weight: bold; color: #f5f2ff; lines: 1; text-overflow: ellipsis; }
+
+.reply-row { position: absolute; left: 32px; top: 410px; width: 368px; height: 54px; flex-direction: row; justify-content: space-between; align-items: center; }
+.reply-no { width: 152px; height: 54px; border-radius: 27px; background-color: rgba(132, 110, 255, 0.14); border-width: 1px; border-color: rgba(214, 198, 255, 0.24); justify-content: center; align-items: center; }
+.reply-no:active { background-color: rgba(255, 255, 255, 0.20); }
+.reply-no-txt { font-size: 18px; font-weight: bold; color: rgba(220, 214, 246, 0.88); }
+.reply-yes-wrap { position: relative; width: 202px; height: 54px; justify-content: center; align-items: center; }
+.reply-yes-wrap:active { opacity: 0.82; }
+.reply-yes-bg { position: absolute; left: 0px; top: 0px; width: 202px; height: 54px; }
+.reply-yes-txt { font-size: 19px; font-weight: bold; color: #ffffff; }
+
+.confirm-veil { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; background-color: #05050d; }
+.confirm-hero { position: absolute; left: 88px; top: 38px; width: 256px; height: 256px; }
+.confirm-voice { position: absolute; left: 34px; top: 300px; width: 364px; flex-direction: column; align-items: center; }
+.confirm-q { width: 364px; font-size: 22px; font-weight: bold; line-height: 31px; color: #ffffff; text-align: center; }
+.confirm-sub { margin-top: 8px; font-size: 15px; color: rgba(218, 210, 248, 0.80); text-align: center; }
+
+/* ==========================================
+   子屏公共头
+   ========================================== */
+.sub-header {
   position: absolute;
   left: 32px;
-  top: 410px;
+  top: 16px;
   width: 368px;
-  height: 54px;
+  height: 30px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
 }
 
-.reply-no {
-  width: 152px;
-  height: 54px;
-  border-radius: 27px;
-  background-color: rgba(255, 255, 255, 0.07);
-  justify-content: center;
+.sub-title { font-size: 19px; font-weight: bold; color: #f8f5ff; }
+
+.fresh-pill {
+  flex-direction: row;
   align-items: center;
+  height: 26px;
+  padding-left: 10px;
+  padding-right: 11px;
+  border-radius: 13px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border-width: 1px;
+  border-color: rgba(214, 198, 255, 0.20);
 }
 
-.reply-no:active {
-  background-color: rgba(255, 255, 255, 0.18);
-}
+.fresh-dot { width: 7px; height: 7px; border-radius: 4px; margin-right: 6px; }
+.fresh-txt { font-size: 13px; font-weight: bold; color: rgba(238, 232, 255, 0.88); }
 
-.reply-no-txt {
-  font-size: 18px;
-  font-weight: bold;
-  color: rgba(220, 214, 246, 0.82);
-}
-
-.reply-yes-wrap {
-  position: relative;
-  width: 202px;
-  height: 54px;
-  justify-content: center;
-  align-items: center;
-}
-
-.reply-yes-wrap:active {
-  opacity: 0.82;
-}
-
-.reply-yes-bg {
+/* ==========================================
+   第 2 屏：啾啾想懂你（1:1 抗锯齿头像 + 气泡发问 + 是/不清楚/否）
+   ========================================== */
+.qa-hero-row {
   position: absolute;
-  left: 0px;
-  top: 0px;
-  width: 202px;
-  height: 54px;
+  left: 28px;
+  top: 54px;
+  width: 376px;
+  height: 64px;
+  flex-direction: row;
+  align-items: center;
 }
 
-.reply-yes-txt {
+.qa-avatar {
+  width: 64px;
+  height: 64px;
+  margin-right: 12px;
+}
+
+.qa-meta-col {
+  width: 300px;
+  height: 60px;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.qa-meta-top {
+  width: 300px;
+  height: 26px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.qa-tag-pill {
+  height: 24px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 12px;
+  border-width: 1px;
+  justify-content: center;
+  align-items: center;
+}
+
+.qa-tag-txt {
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.qa-progress {
+  font-size: 13px;
+  font-weight: bold;
+  color: rgba(214, 206, 250, 0.80);
+}
+
+.qa-ctx-txt {
+  width: 300px;
+  margin-top: 5px;
+  font-size: 13px;
+  color: rgba(216, 204, 255, 0.80);
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.qa-bubble-card {
+  position: absolute;
+  left: 26px;
+  top: 128px;
+  width: 380px;
+  height: 176px;
+  padding-left: 20px;
+  padding-right: 20px;
+  padding-top: 16px;
+  padding-bottom: 16px;
+  border-radius: 26px;
+  background-color: rgba(139, 108, 255, 0.13);
+  border-width: 1px;
+  border-color: rgba(216, 198, 255, 0.28);
+  flex-direction: column;
+  justify-content: center;
+}
+
+.qa-question-txt {
+  width: 340px;
+  font-size: 21px;
+  font-weight: bold;
+  line-height: 30px;
+  color: #ffffff;
+  lines: 4;
+  text-overflow: ellipsis;
+}
+
+.qa-btn-row {
+  position: absolute;
+  left: 26px;
+  top: 318px;
+  width: 380px;
+  height: 80px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.qa-btn-no {
+  width: 118px;
+  height: 80px;
+  border-radius: 24px;
+  background-color: rgba(244, 114, 182, 0.13);
+  border-width: 1px;
+  border-color: rgba(251, 113, 133, 0.36);
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.qa-btn-no:active {
+  background-color: rgba(244, 114, 182, 0.32);
+}
+
+.qa-title-no {
+  font-size: 20px;
+  font-weight: bold;
+  color: #ffe4e6;
+}
+
+.qa-sub-no {
+  margin-top: 4px;
+  font-size: 12px;
+  color: rgba(254, 205, 211, 0.78);
+}
+
+.qa-btn-unsure {
+  width: 120px;
+  height: 80px;
+  border-radius: 24px;
+  background-color: rgba(148, 163, 184, 0.15);
+  border-width: 1px;
+  border-color: rgba(203, 213, 225, 0.30);
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.qa-btn-unsure:active {
+  background-color: rgba(148, 163, 184, 0.34);
+}
+
+.qa-title-unsure {
   font-size: 19px;
   font-weight: bold;
-  color: #ffffff;
+  color: #f1f5f9;
 }
 
-/* 零弹窗盒轻声确认层 */
-.confirm-veil {
-  position: absolute;
-  left: 0px;
-  top: 0px;
-  width: 432px;
-  height: 514px;
-  background-color: rgba(4, 4, 12, 0.88);
+.qa-sub-unsure {
+  margin-top: 4px;
+  font-size: 12px;
+  color: rgba(203, 213, 225, 0.78);
 }
 
-.confirm-hero {
-  position: absolute;
-  left: 94px;
-  top: 42px;
-  width: 244px;
-  height: 244px;
-}
-
-.confirm-voice {
-  position: absolute;
-  left: 34px;
-  top: 292px;
-  width: 364px;
-  flex-direction: column;
-  align-items: center;
-}
-
-.confirm-q {
-  width: 364px;
-  font-size: 22px;
-  font-weight: bold;
-  line-height: 31px;
-  color: #ffffff;
-  text-align: center;
-}
-
-.confirm-sub {
-  margin-top: 8px;
-  font-size: 15px;
-  color: rgba(218, 210, 248, 0.78);
-  text-align: center;
-}
-
-/* 0ms 轻语反馈 */
-.toast-bar {
-  position: absolute;
-  left: 66px;
-  top: 224px;
-  width: 300px;
-  padding-top: 12px;
-  padding-bottom: 12px;
-  padding-left: 18px;
-  padding-right: 18px;
+.qa-btn-yes {
+  width: 122px;
+  height: 80px;
   border-radius: 24px;
-  background-color: rgba(16, 14, 34, 0.92);
+  background-color: #6d4aff;
   border-width: 1px;
-  border-color: rgba(204, 188, 255, 0.34);
+  border-color: #d8b4fe;
+  flex-direction: column;
   justify-content: center;
   align-items: center;
 }
 
-.toast-txt {
-  font-size: 17px;
+.qa-btn-yes:active {
+  background-color: #8b5cf6;
+}
+
+.qa-title-yes {
+  font-size: 20px;
   font-weight: bold;
   color: #ffffff;
+}
+
+.qa-sub-yes {
+  margin-top: 4px;
+  font-size: 12px;
+  color: rgba(245, 236, 255, 0.90);
+}
+
+.qa-rest-card {
+  position: absolute;
+  left: 28px;
+  top: 56px;
+  width: 376px;
+  height: 266px;
+  padding-left: 18px;
+  padding-right: 18px;
+  border-radius: 26px;
+  background-color: rgba(139, 108, 255, 0.10);
+  border-width: 1px;
+  border-color: rgba(214, 198, 255, 0.24);
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.qa-rest-img {
+  width: 128px;
+  height: 128px;
+}
+
+.qa-rest-title {
+  margin-top: 10px;
+  font-size: 20px;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.qa-rest-sub {
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: bold;
+  color: #e9d5ff;
+}
+
+.qa-rest-hint {
+  margin-top: 5px;
+  font-size: 13px;
+  color: rgba(206, 198, 246, 0.72);
+}
+
+.qa-rest-btn-wrap {
+  position: absolute;
+  left: 44px;
+  top: 336px;
+  width: 344px;
+  height: 52px;
+  justify-content: center;
+  align-items: center;
+}
+
+/* ==========================================
+   第 3 屏：成长记忆馆（星砂羁绊 + 进化里程碑）
+   ========================================== */
+.growth-hero-card {
+  position: absolute;
+  left: 28px;
+  top: 54px;
+  width: 376px;
+  height: 118px;
+  padding-left: 18px;
+  padding-right: 18px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  border-radius: 22px;
+  background-color: rgba(132, 110, 255, 0.14);
+  border-width: 1px;
+  border-color: rgba(214, 198, 255, 0.28);
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.bond-top-row {
+  width: 340px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.bond-lv-txt { font-size: 19px; font-weight: bold; color: #ffffff; }
+.bond-pts-txt { font-size: 14px; font-weight: bold; color: #fde68a; }
+
+.bond-bar-track {
+  width: 340px;
+  height: 8px;
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.12);
+  flex-direction: row;
+  align-items: center;
+}
+
+.bond-bar-fill {
+  height: 8px;
+  border-radius: 4px;
+  background-color: #c084fc;
+}
+
+.cog-chips-row {
+  width: 340px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.cog-chip { font-size: 13px; font-weight: bold; color: #e9d5ff; }
+.cog-sep { font-size: 13px; color: rgba(214, 206, 248, 0.45); margin-left: 8px; margin-right: 8px; }
+
+.taste-txt {
+  width: 340px;
+  font-size: 13px;
+  color: rgba(232, 224, 255, 0.88);
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.milestone-card {
+  position: absolute;
+  left: 28px;
+  top: 182px;
+  width: 376px;
+  height: 146px;
+  padding-left: 18px;
+  padding-right: 18px;
+  padding-top: 14px;
+  padding-bottom: 12px;
+  border-radius: 22px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border-width: 1px;
+  border-color: rgba(214, 198, 255, 0.22);
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.milestone-card:active {
+  background-color: rgba(167, 139, 250, 0.15);
+}
+
+.ms-top {
+  width: 340px;
+  height: 26px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.ms-left {
+  flex-direction: row;
+  align-items: center;
+}
+
+.ms-date-pill {
+  height: 24px;
+  padding-left: 9px;
+  padding-right: 9px;
+  border-radius: 12px;
+  background-color: rgba(56, 189, 248, 0.16);
+  border-width: 1px;
+  border-color: rgba(125, 211, 252, 0.36);
+  justify-content: center;
+  align-items: center;
+  margin-right: 6px;
+}
+
+.ms-date-txt { font-size: 12px; font-weight: bold; color: #bae6fd; }
+
+.ms-tag-pill {
+  height: 24px;
+  padding-left: 9px;
+  padding-right: 9px;
+  border-radius: 12px;
+  background-color: rgba(192, 132, 252, 0.20);
+  border-width: 1px;
+  border-color: rgba(216, 180, 254, 0.40);
+  justify-content: center;
+  align-items: center;
+}
+
+.ms-tag-txt { font-size: 12px; font-weight: bold; color: #f3e8ff; }
+.ms-idx { font-size: 13px; font-weight: bold; color: rgba(214, 206, 250, 0.80); }
+.ms-empty-title { font-size: 16px; font-weight: bold; color: #ffffff; margin-bottom: 6px; }
+
+.ms-lesson {
+  width: 340px;
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 21px;
+  color: #f4eeff;
+  lines: 4;
+  text-overflow: ellipsis;
+}
+
+.memory-foot-strip {
+  position: absolute;
+  left: 28px;
+  top: 338px;
+  width: 376px;
+  height: 68px;
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  border-radius: 18px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border-width: 1px;
+  border-color: rgba(214, 198, 255, 0.16);
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.foot-vital-txt {
+  width: 344px;
+  font-size: 13px;
+  color: #d1fae5;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.foot-badge-row {
+  width: 344px;
+  flex-direction: row;
+  align-items: center;
+}
+
+.badge-strip-lbl { font-size: 12px; font-weight: bold; color: rgba(206, 198, 246, 0.80); margin-right: 8px; }
+
+.badge-chip {
+  height: 22px;
+  padding-left: 9px;
+  padding-right: 9px;
+  margin-right: 6px;
+  border-radius: 11px;
+  background-color: rgba(192, 132, 252, 0.20);
+  border-width: 1px;
+  border-color: rgba(216, 180, 254, 0.40);
+  justify-content: center;
+  align-items: center;
+}
+
+.badge-chip-txt { font-size: 12px; font-weight: bold; color: #f5ecff; }
+.badge-empty-txt { font-size: 12px; color: rgba(206, 198, 246, 0.72); lines: 1; text-overflow: ellipsis; }
+
+.sub-hint {
+  position: absolute;
+  left: 34px;
+  top: 414px;
+  width: 364px;
+  font-size: 13px;
+  color: rgba(216, 208, 248, 0.78);
   text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.empty-refresh-btn { width: 344px; height: 52px; border-radius: 26px; background-color: rgba(132, 110, 255, 0.18); border-width: 1px; border-color: rgba(214, 198, 255, 0.32); justify-content: center; align-items: center; }
+.empty-refresh-btn:active { background-color: rgba(167, 139, 250, 0.34); }
+.empty-refresh-txt { font-size: 17px; font-weight: bold; color: #f6f2ff; }
+
+.deck-feedback {
+  position: absolute;
+  left: 34px;
+  top: 410px;
+  width: 364px;
+  font-size: 14px;
+  font-weight: bold;
+  color: #f4e8ff;
+  text-align: center;
+  lines: 1;
+  text-overflow: ellipsis;
 }
 </style>
