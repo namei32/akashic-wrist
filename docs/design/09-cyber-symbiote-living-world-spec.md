@@ -47,19 +47,21 @@
 │    ├─ local-workspace (Obsidian/代码更新)    • watch/places.md / journal/        │
 │    └─ phone.delivery / phone.job            • watch/sources/phone-taste.jsonl   │
 │  • mi_health-local/mi_health.sqlite3        • watch/trail.md / notes.md         │
-│  • wrist-local/wrist_pad_state.json         • watch/symbiote-diary.json (可选)   │
+│  • wrist-local/wrist_pad_state.json         • watch/wrist-questions.json        │
+│                                             • watch/symbiote-diary.json (可选)   │
 │                 │                                          │                     │
 │                 └──────────────────┬───────────────────────┘                     │
 │                                    ▼                                             │
-│                    scripts/wrist_world_engine.py（< 25 ms 无阻塞合成）            │
+│       scripts/wrist_world_engine.py & wrist_mind_engine.py (asyncio.to_thread)   │
 │                      │                                       ▲                   │
-│                      │ 原子读写 0600                         │ 只追加写入         │
+│                      │ 原子读写 0600 (线程+协程双锁)           │ 幂等只追加写入       │
 │                      ▼                                       │                   │
-│           wrist_world_state.json                  watch/wrist-reviews.jsonl      │
+│           wrist_world_state.json                  watch/wrist-answers.jsonl      │
 │                                    │                                             │
 │                                    ▼                                             │
 │                      scripts/wrist_uds_bridge.py (:12237)                        │
-│              ├─ 本地鉴权路由：/world /world/collect /world/wake /mind /sentinel/* │
+│              ├─ 本地鉴权路由：/world /world/collect /world/wake /mind /qa/answer  │
+│              ├─ 旧包兼容路由：/brief* /sentinel*                                  │
 │              └─ 100% 透传：/healthz /pad /decide ──▶ runtime/wrist.sock          │
 └────────────────────────────────────┬─────────────────────────────────────────────┘
                                      │ Tailscale TCP :2237 (IPv4, Bearer 鉴权)
@@ -108,7 +110,7 @@
 |---|---|---|---|
 | **`SG-4`** | REDMI Watch 6 固件 `3.100.043` 上 `subscribeAccelerometer` 的实际单位（`m/s²` 还是 `g`）、回调频率（社区线索 ~11Hz）与甩腕两下峰值范围 | 最小探针实测静止基线、甩腕峰值与 `onHide()` 退订后无残留唤醒，结论回填 `05-hardware` | 自适应 EMA 基线归一化（兼容两种单位）+ 起雾时 3 连点角色手动擦雾 |
 | **`SG-5`** | Screen 1 同时运行「静态底图 + 1 层动效覆层（音符/飘雪）+ 角色律动/浮游 + 最多 3 枚星砂球 + 瞬态烟花」的真机帧率与内存 | Vela 5.0 模拟器与真机连续 60 秒互动 + 10 次点爆压测 | 星砂球切为静态微光，严守同屏仅 1 层无限循环全屏覆层 |
-| **`SG-6`** | 4 屏 `<swiper>`（Screen 2～4 复用静态暗色底图、零常驻 PNG 动画）+ 前台 10 秒轮询 `/world` 在真机的滑屏流畅度与亮屏功耗 | 真机滑动 20 次切屏测内存/卡顿，确认 `onHide` 立即停掉 10s 轮询定时器；仅 Screen 1 激活时运行动效 | 若 4 屏内存吃紧，把 Screen 1 前台轮询从 10s 放宽到 15s，并在离屏（`pageIdx !== 0`）通过 `if`/`show` 暂停 Screen 1 覆层动画 |
+| **`SG-6`** | 3 屏 `<swiper>`（Screen 2～3 复用静态暗色底图、零常驻 PNG 动画，v0.16.0 已收敛为 3 屏）+ 前台 10 秒轮询 `/world` + 5 分钟听歌滚歌词常亮在真机的滑屏流畅度与续航 | 真机滑动 20 次切屏测内存/卡顿与日常听歌续航，确认 `onHide` 立即停掉 10s 轮询定时器；仅 Screen 1 激活时运行动效 | 若内存或续航吃紧，把 Screen 1 前台轮询从 10s 放宽到 15s，并在离屏（`pageIdx !== 0`）通过 `if`/`show` 暂停 Screen 1 覆层动画 |
 
 ---
 
@@ -250,65 +252,74 @@
 }
 ```
 
-### 6.2 `GET /mind`（第 2、3、4 屏低频同步，左滑或 60s 刷新，响应硬限 `< 3.6 KiB`）
+### 6.2 `GET /mind`（第 2、3 屏低频同步，左滑或 60s 刷新，响应硬限 `< 3.6 KiB`）
+
+> 说明：`v0.16.0` 三屏端侧消费 `qa`（第 2 屏「啾啾想懂你」）与 `memory`（第 3 屏「她眼中的你」）；为兼容线上尚未覆盖升级的旧版 4 屏快应用，当前响应仍暂留只读兼容字段 `funnel` 与 `decisions`（最多 3 条），待真机全量切至 `v0.16.0` 后再行裁剪。
 
 ```json
 {
   "schema_version": 2,
   "server_ts": 1797325260,
-  "shield": {
-    "health": "ok",
-    "health_label": "在线守护",
-    "last_patrol_hm": "16:54",
-    "today_total": 62,
-    "count_log": 56,
-    "count_inbox": 4,
-    "count_wake": 2,
-    "note_alert": "",
-    "thoughts": [
+  "log_day": "2026-12-15",
+  "qa": {
+    "pending_count": 3,
+    "answered_today": 1,
+    "answered_total": 4,
+    "questions": [
       {
-        "hm": "16:54",
-        "source": "美团外卖",
-        "decision": "log",
-        "decision_label": "已挡下",
-        "reason": "骑手刚接单只是配送流水，等真正送达或出取餐码再叫你~"
+        "id": "q_20261215_sleep",
+        "tag": "作息猜测",
+        "mood": "sleepy",
+        "tone": "life",
+        "question": "最近常熬到凌晨一点后才歇下，主要是因为求职复习和项目冲刺叠在一起吗？",
+        "context": "观察：近两周多在 01:00 前后入睡"
       }
     ]
   },
-  "profile": {
+  "memory": {
     "days_together": 22,
-    "places": ["创客空间", "安大宿舍"],
-    "taste_hint": "孙燕姿 · Aimer · AI/游戏",
-    "watch_rules_count": 34,
+    "rules_count": 34,
+    "wake_rules": 12,
+    "care_rules": 22,
     "cases_count": 11,
+    "places_count": 2,
     "reviews_total": 6,
-    "stardust_total": 340,
-    "bond_level": 4,
-    "bond_title": "默契共生",
-    "badges": ["first_snow", "craft_streak"],
-    "badges_total": 12
+    "qa_answered_total": 4,
+    "taste_line": "创客空间/宿舍 · 爱听孙燕姿/Aimer · AI与游戏",
+    "dream_note": "今晨 05:12 已复盘沉淀新记忆",
+    "milestones": [
+      {
+        "date": "12-15",
+        "tag": "印证新知",
+        "text": "这阵子晚睡是因为冲刺，早十点前安静等你自然醒~"
+      },
+      {
+        "date": "12-14",
+        "tag": "纠错成长",
+        "text": "上次模型断线漏了拼多多签收，我牢记恢复后绝不能吞掉积压快递！"
+      }
+    ]
   },
-  "memories": [
+  "funnel": {
+    "captured": 62,
+    "silenced": 56,
+    "inbox": 4,
+    "nudged": 2,
+    "sources_count": 8,
+    "quiet_pct": 90,
+    "last_patrol_hm": "16:54",
+    "note": "帮你把 90% 噪音安静挡在门外~"
+  },
+  "decisions": [
     {
-      "date": "12-14",
-      "tag": "纠错成长",
-      "text": "上次模型断线漏了拼多多签收，我牢记恢复后绝不能吞掉积压快递！"
-    },
-    {
-      "date": "12-12",
-      "tag": "记在心上",
-      "text": "只要傍晚预报明天下雪或降温，睡前我一定提前提醒你带伞加衣~"
-    }
-  ],
-  "review_queue": [
-    {
-      "id": "e4936",
-      "source": "HF 博客",
-      "raw_source": "Hugging Face 博客",
-      "tone": "ai",
-      "hm": "05:49",
-      "title": "Programmatic Inference: Compiling Requests…",
-      "summary": "into Self-Verifying Programs"
+      "id": "e4962",
+      "hm": "16:54",
+      "source": "外卖动态",
+      "action": "log",
+      "action_label": "已挡噪",
+      "tone": "job",
+      "title": "美团外卖 · 骑手已接单",
+      "thought": "骑手刚接单只是配送流水，等真正送达或出取餐码再叫你~"
     }
   ]
 }
@@ -325,7 +336,7 @@
 ## 7. 持久化治理、故障退化与回滚边界
 
 ### 7.1 持久化契约（`wrist_world_state.json`，权限 `0600`）
-- **唯一写入者**：`wrist_uds_bridge.py` 进程内的 `wrist_world_engine.py`（进程内 `asyncio.Lock` 串行化 + tmp `fsync` + `os.replace` 原子写）；
+- **唯一写入者**：`wrist_uds_bridge.py` 进程内的 `wrist_world_engine.py`（所有阻塞磁盘/SQLite/歌词读取经 `asyncio.to_thread` 离事件循环执行，状态写回经每事件循环 `asyncio.Lock` + 线程级 `_WORLD_STATE_IO_LOCK` 串行化 + tmp `fsync` + `os.replace` 原子写；`GET /world` 触发被动徽章解锁时在线程锁内重载最新状态并仅合并新增徽章，防止覆盖并发星砂或收集记录）；
 - **允许的原位更新**：`stardust_total`、`bond_level`、`unlocked_badges`、`collected_event_ids`、`last_motion_wake_ts`、`daily_stats`；
 - **逻辑失效方式**：未收集星砂超过 24 小时自动不再投影；`collected_event_ids` 按 7 天窗口滚动清理防膨胀；`last_motion_wake_ts` 超过 45 分钟自然失效；
 - **物理删除红线**：**当前不得自动物理删除**用户的累计星砂、默契等级与徽章记录；仅允许用户在明确授权重置时由维护者手工备份后移除；
