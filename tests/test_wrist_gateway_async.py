@@ -773,13 +773,15 @@ class WristGatewayAsyncTests(unittest.TestCase):
                 "- 09:30 #e2001 [phone.media] Apple Music [playing] 红豆 → log｜常规听歌不打扰（deepseek-flash）\n"
                 "- 10:05 #e2002 [arXiv AI] Agent Memory Architecture → inbox｜值得晚间细看（deepseek-flash）\n"
                 "- 10:09 记忆改动：+ - BOSS 直聘给 HR 发首条打招呼语要自然直奔主题，严禁自称“同学”（用户觉得尬），不要在聊天里补发更正消息，联系 test@example.com 或 13812345678（2026-12-16）。\n"
+                "- 10:09 记忆改动：+ - 执行任务后须自检结果，遇待批或受阻及时汇报。\n"
+                "- 10:09 记忆改动：- - 执行任务后须自检结果（如 CI），遇待批、失败或受阻及时汇报。\n"
                 "- 10:09 记忆改动：+ - 旧条文重排不应混入今日新记（2026-11-28）。\n"
                 "- 12:15 #e2003 [phone.delivery] 美团外卖已送达 → wake｜午饭到了及时提醒（deepseek-flash）\n",
                 encoding="utf-8",
             )
             (watch_dir / "trail.md").write_text(
                 f"- [{today_str} 05:06] 整理记忆｜改了：memory/topics/user-current.md\n"
-                f"- [{today_str} 10:09] 叫醒主 Agent｜对他说：昨晚排队的传音控股「AI Agent 工程师」刚补投成功啦\n"
+                f"- [{today_str} 10:09] 叫醒主 Agent｜对他说：昨晚排队的传音控股「Agent开发实习生」（上海张江，240-260/天）刚补投了\n"
                 f"- [{today_str} 14:20] 待看列表｜去过：arxiv.org、huggingface.co\n",
                 encoding="utf-8",
             )
@@ -830,6 +832,7 @@ class WristGatewayAsyncTests(unittest.TestCase):
             self.assertNotIn("test@example.com", ms[0]["lesson"])
             self.assertNotIn("13812345678", ms[0]["lesson"])
             self.assertFalse(any("旧条文重排" in m["lesson"] for m in ms))
+            self.assertFalse(any("执行任务后须自检" in m["lesson"] for m in ms))
             self.assertTrue(any(m["tag"] == "腕上印证" and m["tone"] == "qa" for m in ms))
             self.assertTrue(any(m["tone"] == "portrait" for m in ms))
 

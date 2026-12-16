@@ -35,6 +35,7 @@ _DECISION_LINE_RE = re.compile(
     r"^-\s+(\d{2}:\d{2})\s+#([a-zA-Z0-9_-]+)\s+\[([^\]]+)\]\s+(.+?)\s*→\s*(log|inbox|wake)(?:\s*[｜|]\s*(.+?))?(?:\s*[（(][^）)]+[）)])?\s*$"
 )
 _MEMORY_ADD_RE = re.compile(r"^-\s+(\d{2}:\d{2})\s+记忆改动：\+\s*(?:-\s*)?(.+)$")
+_MEMORY_DEL_RE = re.compile(r"^-\s+(\d{2}:\d{2})\s+记忆改动：-\s*(?:-\s*)?(.+)$")
 _TRAIL_LINE_RE = re.compile(r"^-\s+\[(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\]\s+(.+)$")
 _ORDER_TAG_PREFIX_RE = re.compile(r"^-\s*(?:\[[^\]]*\]\s*)*")
 _TRAILING_DATE_NOTE_RE = re.compile(r"[（(]\s*20\d{2}-\d{2}-\d{2}[^）)]*[）)]\s*[。.]?\s*$")
@@ -166,14 +167,21 @@ def _humanize_memory_addition(raw_text: str) -> str:
     """将 MEMORY.md 新增条文转为第一人称手腕可读短句（<= 102 视觉单位，约 51 汉字）。"""
     txt = (raw_text or "").strip()
     txt = _TRAILING_DATE_NOTE_RE.sub("", txt).strip()
+    txt = re.sub(r"[；;。]?\s*时区(?:为)?[^；;。]*Asia/Shanghai[^；;。]*", "", txt)
     txt = re.sub(r"`[^`]{12,}`", "", txt)
     txt = txt.replace("`", "")
     txt = re.sub(r"（如[^）]{1,12}）", "", txt)
     txt = txt.replace("用户觉得尬", "不让你尬")
-    txt = re.sub(r"^(用户明确要求|用户要求|用户希望助手|用户希望|用户偏好|用户)\s*", "", txt)
+    txt = re.sub(r"^(用户明确要求|用户要求|用户希望助手|用户希望|用户偏好|用户觉得|用户)\s*", "", txt)
     txt = txt.replace("不要在聊天里补发更正消息", "别补发更正")
     txt = _sanitize_vela_text(txt).strip("；;。 ")
     return _clip_display(txt, 102)
+
+
+def _memory_norm_stem(raw_text: str) -> str:
+    s = _humanize_memory_addition(raw_text)
+    s = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff]+", "", s).lower()
+    return s[:10]
 
 
 def _parse_watch_log(lines: list[str], log_day: str = "") -> dict[str, Any]:
@@ -185,9 +193,17 @@ def _parse_watch_log(lines: list[str], log_day: str = "") -> dict[str, Any]:
     tick_hms: set[str] = set()
     last_patrol_hm = "--:--"
     last_dream_hm = ""
-    memory_adds: list[dict[str, str]] = []
+    memory_adds: list[tuple[int, int, dict[str, str]]] = []
     seen_mem_txt: set[str] = set()
     all_entries: list[dict[str, Any]] = []
+
+    removed_stems: set[str] = set()
+    for raw in lines:
+        m_del = _MEMORY_DEL_RE.match(raw.strip())
+        if m_del:
+            stem = _memory_norm_stem(m_del.group(2))
+            if len(stem) >= 5:
+                removed_stems.add(stem[:6])
 
     for raw in lines:
         line = raw.strip()
@@ -207,23 +223,33 @@ def _parse_watch_log(lines: list[str], log_day: str = "") -> dict[str, Any]:
         m_mem = _MEMORY_ADD_RE.match(line)
         if m_mem:
             hm_m, body_m = m_mem.group(1), m_mem.group(2).strip()
-            # Filter out older MEMORY.md lines re-emitted during block edits
+            # Filter out older MEMORY.md lines re-emitted during compaction/block edits
             date_notes = _ANY_OLD_DATE_NOTE_RE.findall(body_m)
-            if date_notes and log_day and all(d != log_day for d in date_notes):
+            dated_today = bool(log_day and log_day in date_notes)
+            if date_notes and log_day and not dated_today:
                 continue
             if "<EMAIL>" in body_m or "邮箱是" in body_m:
                 continue
+            if not dated_today:
+                stem = _memory_norm_stem(body_m)
+                if len(stem) >= 6 and stem[:6] in removed_stems:
+                    continue
             clean_m = _humanize_memory_addition(body_m)
             if len(clean_m) >= 8 and clean_m not in seen_mem_txt:
                 seen_mem_txt.add(clean_m)
+                prio_m = 2 if dated_today else 1
                 memory_adds.append(
-                    {
-                        "date": f"{hm_m} 对话",
-                        "tag": "今日新记",
-                        "tone": "new",
-                        "lesson": clean_m,
-                        "source": "源自 MEMORY.md · 轻点翻看近况画像",
-                    }
+                    (
+                        prio_m,
+                        len(memory_adds),
+                        {
+                            "date": f"{hm_m} 对话",
+                            "tag": "今日新记",
+                            "tone": "new",
+                            "lesson": clean_m,
+                            "source": "源自 MEMORY.md · 轻点翻看近况画像",
+                        },
+                    )
                 )
             continue
 
@@ -320,6 +346,7 @@ def _parse_watch_log(lines: list[str], log_day: str = "") -> dict[str, Any]:
         for e in selected
     ]
 
+    memory_adds.sort(key=lambda x: (x[0], x[1]), reverse=True)
     quiet_pct = int(round(silenced / total * 100)) if total > 0 else 100
     return {
         "captured": total,
@@ -331,7 +358,7 @@ def _parse_watch_log(lines: list[str], log_day: str = "") -> dict[str, Any]:
         "quiet_pct": quiet_pct,
         "last_patrol_hm": last_patrol_hm,
         "last_dream_hm": last_dream_hm,
-        "memory_adds": list(reversed(memory_adds))[:2],
+        "memory_adds": [item for _, _, item in memory_adds[:2]],
         "decisions": decisions,
     }
 
@@ -705,7 +732,10 @@ def _parse_trail_insights(watch_dir: Path) -> tuple[str, list[str]]:
         summary = ""
         prio = 1
         if "补投" in said:
-            m_co = re.search(r"的([^\s「（(，,]{2,10})(?:「[^」]{1,28}」)?[^，,。]{0,6}?补投", said)
+            m_co = re.search(
+                r"的([^\s「（(，,：:]{2,10})(?:「[^」]{1,28}」)?(?:（[^）]{1,24}）|\([^)]{1,24}\))?[^。；;]{0,8}?补投",
+                said,
+            )
             co = m_co.group(1) if m_co else "待投岗位"
             summary = f"{hm} 趁手机在线补投{co}已送达"
             prio = 5
