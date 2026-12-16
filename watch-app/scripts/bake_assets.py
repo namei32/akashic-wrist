@@ -205,7 +205,7 @@ def unsharp_mask_rgba(w, h, buf, amount=0.58):
     return out
 
 
-def add_starlight_rim_glow(w, h, buf, glow_r=5.0, glow_alpha=0.28, rim_r=1.2):
+def add_starlight_rim_glow(w, h, buf, glow_r=6.0, glow_alpha=0.38, rim_r=1.55):
     alpha = [buf[(y * w + x) * 4 + 3] / 255.0 for y in range(h) for x in range(w)]
     gi = int(math.ceil(glow_r))
     glow_offsets = []
@@ -213,15 +213,15 @@ def add_starlight_rim_glow(w, h, buf, glow_r=5.0, glow_alpha=0.28, rim_r=1.2):
         for dx in range(-gi, gi + 1):
             d = math.hypot(dx, dy)
             if d <= glow_r:
-                glow_offsets.append((dx, dy, math.exp(-(d * d) / (glow_r * glow_r * 0.36))))
+                glow_offsets.append((dx, dy, math.exp(-(d * d) / (glow_r * glow_r * 0.40))))
 
     ri = int(math.ceil(rim_r))
     rim_offsets = []
     for dy in range(-ri, ri + 1):
         for dx in range(-ri, ri + 1):
             d = math.hypot(dx, dy)
-            if d <= rim_r + 0.5:
-                rim_offsets.append((dx, dy, clamp(rim_r + 0.45 - d)))
+            if d <= rim_r + 0.55:
+                rim_offsets.append((dx, dy, clamp(rim_r + 0.50 - d)))
 
     out = bytearray(w * h * 4)
     for y in range(h):
@@ -240,7 +240,7 @@ def add_starlight_rim_glow(w, h, buf, glow_r=5.0, glow_alpha=0.28, rim_r=1.2):
                             if gmax >= 0.99:
                                 break
                 if gmax > 0.01:
-                    cr, cg, cb, ca = 152.0, 124.0, 255.0, gmax * glow_alpha
+                    cr, cg, cb, ca = 196.0, 164.0, 255.0, gmax * glow_alpha
 
                 rmax = 0.0
                 for dx, dy, kw in rim_offsets:
@@ -252,12 +252,12 @@ def add_starlight_rim_glow(w, h, buf, glow_r=5.0, glow_alpha=0.28, rim_r=1.2):
                             if rmax >= 0.99:
                                 break
                 if rmax > 0.01:
-                    wa = rmax * 0.42
+                    wa = rmax * 0.62
                     out_a = wa + ca * (1.0 - wa)
                     if out_a > 1e-5:
                         inv = 1.0 / out_a
-                        cr = (224.0 * wa + cr * ca * (1.0 - wa)) * inv
-                        cg = (212.0 * wa + cg * ca * (1.0 - wa)) * inv
+                        cr = (250.0 * wa + cr * ca * (1.0 - wa)) * inv
+                        cg = (244.0 * wa + cg * ca * (1.0 - wa)) * inv
                         cb = (255.0 * wa + cb * ca * (1.0 - wa)) * inv
                         ca = out_a
 
@@ -369,53 +369,62 @@ def draw_soft_heart(cv, cx, cy, size, cr, cg, cb, ca=0.92):
                 cv.blend_px(px, py, cr, cg, cb, ca * halo)
 
 
-def make_starlight_canvas(theme="calm", aura_y=302.0, aura_r=192.0):
+def make_starlight_canvas(theme="calm", aura_y=302.0, aura_r=206.0):
     W, H = 432, 514
     palettes = {
         "calm": {
-            "core": (64.0, 46.0, 142.0),
-            "mid": (23.0, 19.0, 58.0),
-            "edge": (4.0, 4.0, 10.0),
-            "aurora1": (176.0, 128.0, 252.0, 0.24),
-            "aurora2": (118.0, 168.0, 255.0, 0.16),
-            "halo": (158.0, 124.0, 255.0, 0.34),
-            "star_scale": 1.0,
-        },
-        "warm": {
-            "core": (92.0, 52.0, 148.0),
-            "mid": (34.0, 22.0, 62.0),
-            "edge": (6.0, 4.0, 11.0),
-            "aurora1": (255.0, 196.0, 134.0, 0.26),
-            "aurora2": (238.0, 134.0, 226.0, 0.22),
-            "halo": (244.0, 178.0, 255.0, 0.36),
+            "core": (132.0, 98.0, 236.0),
+            "mid": (74.0, 58.0, 162.0),
+            "edge": (34.0, 28.0, 88.0),
+            "aurora1": (214.0, 168.0, 255.0, 0.44),
+            "aurora2": (122.0, 206.0, 255.0, 0.36),
+            "halo": (228.0, 200.0, 255.0, 0.46),
             "star_scale": 1.05,
         },
+        "warm": {
+            "core": (156.0, 92.0, 218.0),
+            "mid": (88.0, 54.0, 152.0),
+            "edge": (40.0, 26.0, 84.0),
+            "aurora1": (255.0, 204.0, 142.0, 0.46),
+            "aurora2": (252.0, 154.0, 232.0, 0.38),
+            "halo": (255.0, 214.0, 246.0, 0.48),
+            "star_scale": 1.08,
+        },
         "blush": {
-            "core": (112.0, 44.0, 116.0),
-            "mid": (40.0, 16.0, 52.0),
-            "edge": (7.0, 4.0, 11.0),
-            "aurora1": (255.0, 124.0, 188.0, 0.28),
-            "aurora2": (184.0, 112.0, 255.0, 0.22),
-            "halo": (255.0, 142.0, 206.0, 0.36),
-            "star_scale": 1.02,
+            "core": (168.0, 86.0, 202.0),
+            "mid": (94.0, 50.0, 148.0),
+            "edge": (42.0, 26.0, 84.0),
+            "aurora1": (255.0, 156.0, 218.0, 0.48),
+            "aurora2": (176.0, 164.0, 255.0, 0.40),
+            "halo": (255.0, 196.0, 238.0, 0.50),
+            "star_scale": 1.06,
         },
         "night": {
-            "core": (34.0, 42.0, 96.0),
-            "mid": (13.0, 16.0, 42.0),
-            "edge": (3.0, 3.0, 8.0),
-            "aurora1": (118.0, 152.0, 255.0, 0.20),
-            "aurora2": (146.0, 124.0, 232.0, 0.14),
-            "halo": (124.0, 146.0, 246.0, 0.26),
-            "star_scale": 0.78,
+            "core": (94.0, 118.0, 218.0),
+            "mid": (52.0, 68.0, 148.0),
+            "edge": (24.0, 32.0, 80.0),
+            "aurora1": (164.0, 222.0, 255.0, 0.42),
+            "aurora2": (184.0, 162.0, 255.0, 0.34),
+            "halo": (200.0, 226.0, 255.0, 0.45),
+            "star_scale": 0.94,
+        },
+        "sub": {
+            "core": (102.0, 78.0, 194.0),
+            "mid": (64.0, 50.0, 144.0),
+            "edge": (34.0, 28.0, 86.0),
+            "aurora1": (218.0, 158.0, 255.0, 0.40),
+            "aurora2": (122.0, 200.0, 255.0, 0.34),
+            "halo": (190.0, 160.0, 255.0, 0.34),
+            "star_scale": 0.90,
         },
     }
     p = palettes[theme]
-    cv = Canvas(W, H, (4, 4, 9, 1.0))
+    cv = Canvas(W, H, (28, 22, 74, 1.0))
 
     cx, cy = W * 0.50, aura_y
-    rx, ry = W * 0.90, H * 0.76
-    ax1, ay1 = W * 0.20, H * 0.18
-    ax2, ay2 = W * 0.82, H * 0.78
+    rx, ry = W * 0.94, H * 0.80
+    ax1, ay1 = W * 0.22, H * 0.16
+    ax2, ay2 = W * 0.80, H * 0.80
     hx, hy = W * 0.50, aura_y
 
     c0, c1, c2 = p["core"], p["mid"], p["edge"]
@@ -425,41 +434,41 @@ def make_starlight_canvas(theme="calm", aura_y=302.0, aura_r=192.0):
 
     for y in range(H):
         ny = (y - cy) / ry
-        ay1_d = (y - ay1) / (H * 0.36)
-        ay2_d = (y - ay2) / (H * 0.38)
+        ay1_d = (y - ay1) / (H * 0.44)
+        ay2_d = (y - ay2) / (H * 0.46)
         hy_d = (y - hy) / aura_r
         for x in range(W):
             nx = (x - cx) / rx
             d = math.hypot(nx, ny)
-            if d < 0.50:
-                t = d / 0.50
+            if d < 0.56:
+                t = d / 0.56
                 r = lerp(c0[0], c1[0], t)
                 g = lerp(c0[1], c1[1], t)
                 b = lerp(c0[2], c1[2], t)
             else:
-                t = clamp((d - 0.50) / 0.62)
+                t = clamp((d - 0.56) / 0.62)
                 r = lerp(c1[0], c2[0], t)
                 g = lerp(c1[1], c2[1], t)
                 b = lerp(c1[2], c2[2], t)
 
-            ad1 = math.hypot((x - ax1) / (W * 0.52), ay1_d)
+            ad1 = math.hypot((x - ax1) / (W * 0.60), ay1_d)
             if ad1 < 1.0:
-                w1 = ((1.0 - ad1) ** 2.1) * a1w
+                w1 = ((1.0 - ad1) ** 1.85) * a1w
                 r, g, b = lerp(r, a1r, w1), lerp(g, a1g, w1), lerp(b, a1b, w1)
 
-            ad2 = math.hypot((x - ax2) / (W * 0.50), ay2_d)
+            ad2 = math.hypot((x - ax2) / (W * 0.58), ay2_d)
             if ad2 < 1.0:
-                w2 = ((1.0 - ad2) ** 2.1) * a2w
+                w2 = ((1.0 - ad2) ** 1.85) * a2w
                 r, g, b = lerp(r, a2r, w2), lerp(g, a2g, w2), lerp(b, a2b, w2)
 
             hd = math.hypot((x - hx) / aura_r, hy_d)
             if hd < 1.0:
-                wh = ((1.0 - hd) ** 1.85) * hw
+                wh = ((1.0 - hd) ** 1.75) * hw
                 r, g, b = lerp(r, hr, wh), lerp(g, hg, wh), lerp(b, hb, wh)
 
-            ed = sdf_rrect(x + 0.5, y + 0.5, 5, 5, W - 10, H - 10, 62)
-            if ed > -16.0:
-                vig = smoothstep(-16.0, 6.0, ed) * 0.52
+            ed = sdf_rrect(x + 0.5, y + 0.5, 2, 2, W - 4, H - 4, 64)
+            if ed > -6.0:
+                vig = smoothstep(-6.0, 3.0, ed) * 0.16
                 r *= (1.0 - vig)
                 g *= (1.0 - vig)
                 b *= (1.0 - vig)
@@ -469,12 +478,20 @@ def make_starlight_canvas(theme="calm", aura_y=302.0, aura_r=192.0):
 
     # Subtle base flank stars (animated twinkle layer adds dynamic full-screen stars on top)
     sc = p["star_scale"]
-    stars = (
-        (52, 118, 6.2, (236, 224, 255), 0.72),
-        (380, 112, 7.0, (224, 234, 255), 0.74),
-        (42, 290, 5.0, (255, 222, 244), 0.65),
-        (390, 280, 5.4, (224, 214, 255), 0.66),
-    )
+    if theme == "sub":
+        stars = (
+            (38, 62, 5.0, (246, 236, 255), 0.56),
+            (394, 58, 5.4, (224, 240, 255), 0.58),
+            (32, 434, 4.6, (255, 226, 246), 0.50),
+            (400, 430, 4.8, (226, 236, 255), 0.52),
+        )
+    else:
+        stars = (
+            (52, 118, 6.6, (248, 238, 255), 0.82),
+            (380, 112, 7.2, (232, 242, 255), 0.84),
+            (42, 290, 5.4, (255, 228, 248), 0.76),
+            (390, 280, 5.8, (234, 224, 255), 0.78),
+        )
     for sx, sy, sr, col, ca in stars:
         draw_four_point_star(cv, sx, sy, sr, col[0], col[1], col[2], ca * sc)
 
@@ -483,11 +500,12 @@ def make_starlight_canvas(theme="calm", aura_y=302.0, aura_r=192.0):
 
 def bake_backgrounds():
     for fname, theme, ay, ar in (
-        ("bg_star_idle.png", "calm", 300.0, 192.0),
-        ("bg_star_warm.png", "warm", 296.0, 198.0),
-        ("bg_star_blush.png", "blush", 296.0, 198.0),
-        ("bg_star_night.png", "night", 304.0, 188.0),
-        ("bg_star_prop.png", "calm", 182.0, 184.0),
+        ("bg_star_idle.png", "calm", 282.0, 210.0),
+        ("bg_star_warm.png", "warm", 278.0, 214.0),
+        ("bg_star_blush.png", "blush", 278.0, 214.0),
+        ("bg_star_night.png", "night", 284.0, 206.0),
+        ("bg_star_prop.png", "calm", 176.0, 204.0),
+        ("bg_sub_nebula.png", "sub", 224.0, 220.0),
     ):
         cv = make_starlight_canvas(theme=theme, aura_y=ay, aura_r=ar)
         write_png_rgba(os.path.join(OUT_IMG, fname), 432, 514, cv.to_rgba_bytes(), rgb_only=True)
@@ -597,35 +615,35 @@ def bake_fullscreen_fx():
 
 
 def bake_scrims():
-    """Smooth 1:1 transparent->dark lower scrims so hero stays bright while text is razor-sharp."""
+    """Soft translucent twilight-indigo lower veil (NO black curtain!) so aurora glows while white text pops."""
     W = 432
     H = 220
     buf = bytearray(W * H * 4)
     for y in range(H):
         t = y / float(H - 1)
-        if t < 0.36:
-            a = (smoothstep(0.0, 0.36, t) ** 1.45) * 0.48
-        elif t < 0.72:
-            a = lerp(0.48, 0.88, smoothstep(0.36, 0.72, t))
+        if t < 0.40:
+            a = (smoothstep(0.0, 0.40, t) ** 1.65) * 0.12
+        elif t < 0.78:
+            a = lerp(0.12, 0.42, smoothstep(0.40, 0.78, t))
         else:
-            a = lerp(0.88, 0.96, smoothstep(0.72, 1.0, t))
+            a = lerp(0.42, 0.52, smoothstep(0.78, 1.0, t))
         ab = int(clamp(a * 255.0, 0, 255))
         row = y * W * 4
         for x in range(W):
             o = row + x * 4
-            buf[o], buf[o + 1], buf[o + 2], buf[o + 3] = 5, 5, 13, ab
+            buf[o], buf[o + 1], buf[o + 2], buf[o + 3] = 32, 22, 82, ab
     write_png_rgba(os.path.join(OUT_IMG, "scrim_bottom.png"), W, H, buf, rgb_only=False)
 
     H2 = 150
     buf2 = bytearray(W * H2 * 4)
     for y in range(H2):
         t = y / float(H2 - 1)
-        a = (smoothstep(0.0, 1.0, t) ** 1.35) * 0.84
+        a = (smoothstep(0.0, 1.0, t) ** 1.55) * 0.44
         ab = int(clamp(a * 255.0, 0, 255))
         row = y * W * 4
         for x in range(W):
             o = row + x * 4
-            buf2[o], buf2[o + 1], buf2[o + 2], buf2[o + 3] = 5, 5, 13, ab
+            buf2[o], buf2[o + 1], buf2[o + 2], buf2[o + 3] = 32, 22, 82, ab
     write_png_rgba(os.path.join(OUT_IMG, "scrim_slots.png"), W, H2, buf2, rgb_only=False)
 
 
@@ -639,16 +657,16 @@ def bake_ui_accents():
                 continue
             cov = clamp(0.5 - d)
             t = clamp((px / W) * 0.65 + (py / H) * 0.35)
-            r = lerp(142.0, 98.0, t)
-            g = lerp(110.0, 72.0, t)
-            b = lerp(255.0, 232.0, t)
-            if py < 16:
-                sh = ((1.0 - py / 16.0) ** 2) * 0.14
+            r = lerp(172.0, 122.0, t)
+            g = lerp(132.0, 92.0, t)
+            b = lerp(255.0, 246.0, t)
+            if py < 18:
+                sh = ((1.0 - py / 18.0) ** 1.8) * 0.20
                 r, g, b = lerp(r, 255.0, sh), lerp(g, 255.0, sh), lerp(b, 255.0, sh)
             cv.blend_px(px, py, r, g, b, cov)
-            if -1.4 < d < 0.4:
-                bcov = cov * clamp(d + 1.4)
-                cv.blend_px(px, py, 230.0, 218.0, 255.0, 0.45 * bcov)
+            if -1.5 < d < 0.4:
+                bcov = cov * clamp(d + 1.5)
+                cv.blend_px(px, py, 246.0, 236.0, 255.0, 0.62 * bcov)
     write_png_rgba(os.path.join(OUT_IMG, "btn_approve_grad.png"), W, H, cv.to_rgba_bytes(), rgb_only=False)
 
 
@@ -916,7 +934,7 @@ def bake_sprites():
             bot_y -= 1
         sz = 256
         scaled = resize_area_rgba(sw, sh, sbuf, sz, sz)
-        scaled = enhance_anime_contrast(sz, sz, scaled, contrast=1.12, sat=1.10, lift_dark=0.04)
+        scaled = enhance_anime_contrast(sz, sz, scaled, contrast=1.12, sat=1.12, lift_dark=0.055)
         scaled = unsharp_mask_rgba(sz, sz, scaled, amount=0.58)
         shift_y = max(0, sz - int(round((bot_y + 1) * float(sz) / sh)) - 2)
         aligned = bytearray(sz * sz * 4)
@@ -924,7 +942,7 @@ def bake_sprites():
             sy = y - shift_y
             if 0 <= sy < sz:
                 aligned[y * sz * 4:(y + 1) * sz * 4] = scaled[sy * sz * 4:(sy + 1) * sz * 4]
-        lit = add_starlight_rim_glow(sz, sz, aligned, glow_r=5.0, glow_alpha=0.28, rim_r=1.2)
+        lit = add_starlight_rim_glow(sz, sz, aligned, glow_r=6.0, glow_alpha=0.38, rim_r=1.55)
         write_png_rgba(os.path.join(OUT_IMG, f"hero_{name}.png"), sz, sz, lit)
 
     # Bake 1:1 area-antialiased mini avatars (64x64 & 128x128) for Screen 2 Q&A to avoid Vela nearest-neighbor jaggedness
@@ -943,9 +961,9 @@ def bake_sprites():
             continue
         sw, sh, sbuf = read_png_rgba(src_p)
         mscaled = resize_area_rgba(sw, sh, sbuf, msz, msz)
-        mscaled = enhance_anime_contrast(msz, msz, mscaled, contrast=1.10, sat=1.08, lift_dark=0.04)
+        mscaled = enhance_anime_contrast(msz, msz, mscaled, contrast=1.10, sat=1.10, lift_dark=0.05)
         mscaled = unsharp_mask_rgba(msz, msz, mscaled, amount=0.45)
-        mlit = add_starlight_rim_glow(msz, msz, mscaled, glow_r=2.4, glow_alpha=0.26, rim_r=0.9)
+        mlit = add_starlight_rim_glow(msz, msz, mscaled, glow_r=2.8, glow_alpha=0.34, rim_r=1.15)
         write_png_rgba(os.path.join(OUT_IMG, out_fn), msz, msz, mlit)
 
 

@@ -351,7 +351,7 @@ uvicorn.run(app, uds='${mockSock}', log_level='warning')
     for (let i = 0; i < 30; i++) {
       await sleep(1000);
       if (rendered) {
-        await sleep(3800);
+        await sleep(4800);
         break;
       }
     }

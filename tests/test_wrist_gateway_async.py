@@ -12,17 +12,21 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from unittest import mock
+import zipfile
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import auto_sideload_watch  # noqa: E402
+import wrist_diag_service  # noqa: E402
 import wrist_mind_engine  # noqa: E402
 import wrist_uds_bridge  # noqa: E402
 import wrist_world_engine  # noqa: E402
@@ -394,6 +398,188 @@ class WristGatewayAsyncTests(unittest.TestCase):
             )
             self.assertTrue(r1["ok"])
             self.assertEqual(r2["stardust_total"], 5)
+
+    def test_tuning_clamping_expiry_and_world_injection(self) -> None:
+        async def _run() -> None:
+            with tempfile.TemporaryDirectory(prefix="wrist_gw_", dir="/tmp") as td:
+                fx = self._setup_fixture(Path(td))
+                tuning_path = fx["data_dir"] / "wrist_tuning.json"
+
+                # Without tuning file, GET /world omits tuning block (0-byte overhead)
+                with mock.patch.object(wrist_world_engine, "get_synced_lyrics_window", return_value=None):
+                    s0, w0, _ = await _bridge_http_request(fx, "GET", "/world", token="test-secret-token-123")
+                self.assertEqual(s0, 200)
+                self.assertNotIn("tuning", w0)
+
+                # Expired diag window & out-of-range values are clamped / stripped safely
+                now_ts = int(time.time())
+                tuning_path.write_text(
+                    json.dumps(
+                        {
+                            "poll_ms": 1000,  # clamped to 4000
+                            "accel_ratio": 9.9,  # clamped to 2.0
+                            "lyric_offset_ms": 1500,
+                            "diag_until_ts": now_ts - 10,  # expired -> dropped
+                            "diag_sensor": True,  # dropped with expired window
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                with mock.patch.object(wrist_world_engine, "get_synced_lyrics_window", return_value=None):
+                    s1, w1, _ = await _bridge_http_request(fx, "GET", "/world", token="test-secret-token-123")
+                self.assertEqual(s1, 200)
+                self.assertEqual(w1["tuning"]["poll_ms"], 4000)
+                self.assertEqual(w1["tuning"]["accel_ratio"], 2.0)
+                self.assertEqual(w1["tuning"]["lyric_offset_ms"], 1500)
+                self.assertNotIn("diag_until_ts", w1["tuning"])
+                self.assertNotIn("diag_sensor", w1["tuning"])
+
+                # Active diag window exposes diag_until_ts + diag_sensor
+                tuning_path.write_text(
+                    json.dumps({"diag_until_ts": now_ts + 600, "diag_sensor": True}),
+                    encoding="utf-8",
+                )
+                with mock.patch.object(wrist_world_engine, "get_synced_lyrics_window", return_value=None):
+                    s2, w2, _ = await _bridge_http_request(fx, "GET", "/world", token="test-secret-token-123")
+                self.assertEqual(s2, 200)
+                self.assertEqual(w2["tuning"]["diag_until_ts"], now_ts + 600)
+                self.assertTrue(w2["tuning"]["diag_sensor"])
+
+        asyncio.run(_run())
+
+    def test_debug_telemetry_auth_validation_and_query(self) -> None:
+        async def _run() -> None:
+            with tempfile.TemporaryDirectory(prefix="wrist_gw_", dir="/tmp") as td:
+                fx = self._setup_fixture(Path(td))
+
+                s_unauth, _, _ = await _bridge_http_request(
+                    fx, "POST", "/debug/telemetry", body={"kind": "sensor", "data": {"hz": 11.2}}
+                )
+                self.assertEqual(s_unauth, 401)
+
+                s_bad, bad, _ = await _bridge_http_request(
+                    fx,
+                    "POST",
+                    "/debug/telemetry",
+                    token="test-secret-token-123",
+                    body={"kind": "exec_cmd", "data": {"cmd": "rm -rf /"}},
+                )
+                self.assertEqual(s_bad, 400)
+                self.assertFalse(bad["ok"])
+
+                s_ok, ok_body, _ = await _bridge_http_request(
+                    fx,
+                    "POST",
+                    "/debug/telemetry",
+                    token="test-secret-token-123",
+                    body={
+                        "kind": "sensor",
+                        "page_idx": 0,
+                        "mode": "ambient_life",
+                        "battery_pct": 84,
+                        "data": {"hz": 11.4, "baseline": 9.812, "max_delta": 7.25, "nested": {"dropped": True}},
+                    },
+                )
+                self.assertEqual(s_ok, 200)
+                self.assertTrue(ok_body["ok"])
+
+                s_sess, _, _ = await _bridge_http_request(
+                    fx,
+                    "POST",
+                    "/debug/telemetry",
+                    token="test-secret-token-123",
+                    body={"kind": "session", "page_idx": 1, "mode": "music", "battery_pct": 83, "data": {"fg_ms": 12400}},
+                )
+                self.assertEqual(s_sess, 200)
+
+                s_get, got, _ = await _bridge_http_request(
+                    fx, "GET", "/debug/telemetry?kind=sensor&limit=10", token="test-secret-token-123"
+                )
+                self.assertEqual(s_get, 200)
+                self.assertEqual(got["count"], 1)
+                item = got["items"][0]
+                self.assertEqual(item["version"], "0.16.0")
+                self.assertEqual(item["data"]["baseline"], 9.812)
+                self.assertNotIn("nested", item["data"])
+
+                tel_path = fx["data_dir"] / "wrist_telemetry.jsonl"
+                self.assertEqual(tel_path.stat().st_mode & 0o777, 0o600)
+
+        asyncio.run(_run())
+
+    def test_sideload_gates_and_finally_recovery(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="wrist_sl_", dir="/tmp") as td:
+            root = Path(td)
+            good_rpk = root / "com.akashic.wrist.release.0.17.1.rpk"
+            bad_rpk = root / "bad_debug.rpk"
+            state_path = root / "sideload_state.json"
+
+            with zipfile.ZipFile(good_rpk, "w") as zf:
+                zf.writestr(
+                    "manifest.json",
+                    json.dumps(
+                        {
+                            "package": "com.akashic.wrist",
+                            "versionName": "0.17.1",
+                            "versionCode": 21,
+                            "packageInfo": {"toolkit": "1.1.4", "component": False},
+                            "config": {"debug": False},
+                        }
+                    ),
+                )
+            with zipfile.ZipFile(bad_rpk, "w") as zf:
+                zf.writestr(
+                    "manifest.json",
+                    json.dumps(
+                        {
+                            "package": "com.akashic.wrist",
+                            "versionName": "0.17.1",
+                            "packageInfo": {"toolkit": "2.0.5", "component": True},
+                            "config": {"debug": True},
+                        }
+                    ),
+                )
+
+            # Reject unsafe debug/component=true RPK
+            with self.assertRaises(auto_sideload_watch.SideloadGateError):
+                auto_sideload_watch.verify_rpk_artifact(bad_rpk)
+
+            # Dry run succeeds for verified RPK
+            dry = auto_sideload_watch.run_sideload(
+                rpk_path=good_rpk, state_path=state_path, dry_run=True
+            )
+            self.assertTrue(dry["ok"])
+            self.assertEqual(dry["artifact"]["version"], "0.17.1")
+
+            # Simulate mid-flight failure and verify finally ALWAYS recovers AstroBox + com.mi.health
+            calls: list[list[str]] = []
+
+            def _fake_adb(_bin: str, _serial: str, args: list[str], *, timeout: int = 20) -> subprocess.CompletedProcess[str]:
+                calls.append(args)
+                if args == ["devices", "-l"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="List of devices attached\nFAKE123\tdevice\n", stderr="")
+                if args and args[0] == "shell" and "start" in args:
+                    raise RuntimeError("simulated_launch_crash")
+                return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
+
+            with self.assertRaises(RuntimeError):
+                auto_sideload_watch.run_sideload(
+                    rpk_path=good_rpk,
+                    state_path=state_path,
+                    wait_install_sec=0,
+                    adb_runner=_fake_adb,
+                )
+
+            self.assertIn(["shell", "am", "force-stop", auto_sideload_watch.ASTROBOX_PKG], calls)
+            self.assertTrue(any(auto_sideload_watch.MI_HEALTH_PKG in c and "monkey" in c for c in calls))
+
+            # Immediate retry must be blocked by 4-hour Bond cooldown lock
+            with self.assertRaises(auto_sideload_watch.SideloadGateError):
+                auto_sideload_watch.run_sideload(
+                    rpk_path=good_rpk,
+                    state_path=state_path,
+                    dry_run=True,
+                )
 
 
 if __name__ == "__main__":

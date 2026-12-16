@@ -36,6 +36,7 @@ from wrist_brief_service import (
     now_cst,
     read_mi_health_vitals,
 )
+from wrist_diag_service import load_tuning_overrides
 from wrist_lyrics_engine import get_synced_lyrics_window
 
 logger = logging.getLogger("wrist_world_engine")
@@ -1127,6 +1128,9 @@ def build_world_payload(
     }
     if lyrics_block is not None:
         payload["lyrics"] = lyrics_block
+    tuning = load_tuning_overrides(world_state_path.parent / "wrist_tuning.json", now_ts=now_ts)
+    if tuning:
+        payload["tuning"] = tuning
     return payload
 
 
