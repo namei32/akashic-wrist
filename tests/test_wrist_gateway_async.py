@@ -739,6 +739,100 @@ class WristGatewayAsyncTests(unittest.TestCase):
             self.assertIn("reenabled:com.mi.health", res["steps"])
             self.assertIn("bt_reconnected:True", res["steps"])
 
+    def test_mind_plan1_watch_memory_watching_and_trail_contract(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="wrist_mind_p1_", dir="/tmp") as td:
+            root = Path(td)
+            fx = self._setup_fixture(root)
+            watch_dir = fx["watch_dir"]
+            mem_topics = root / "memory" / "topics"
+            mem_topics.mkdir(parents=True, exist_ok=True)
+
+            now = datetime(2026, 12, 16, 18, 20, 0, tzinfo=CST)
+            today_str = now.strftime("%Y-%m-%d")
+
+            (mem_topics / "user-current.md").write_text(
+                "---\nupdated: 2026-12-16\n---\n"
+                "- **作息与日常节律**：他仍是长夜型作息，白天常驻创客空间（12-01 至 12-16 跨会话时间线）。\n"
+                "- **两条主线**：求职与科研并行，25 家已投岗位在等回复（12-16 仓库核查）。\n"
+                "- **对助手的期待**：反感机械打扰，看重自然惦记。\n",
+                encoding="utf-8",
+            )
+            (watch_dir / "WATCH.md").write_text(
+                "## 叫醒我\n"
+                "- [长期] 每天静默采集数据，不打扰用户\n"
+                "- [phone.job] BOSS 直聘有 HR 真人回复或面试邀约时叫我\n"
+                "- [ambient-today] 明晚若有降雨、降雪或明显降温，睡前提醒带伞添衣\n"
+                "- [资讯] OpenAI 发布新一代 GPT 正式模型时叫我\n\n"
+                "## 留意\n"
+                "- 深夜 23:00 后非急事不打扰\n"
+                "- 组会期间保持静音\n",
+                encoding="utf-8",
+            )
+            (watch_dir / "log" / f"{today_str}.md").write_text(
+                "- 05:06 整理记忆：complete\n"
+                "- 09:30 #e2001 [phone.media] Apple Music [playing] 红豆 → log｜常规听歌不打扰（deepseek-flash）\n"
+                "- 10:05 #e2002 [arXiv AI] Agent Memory Architecture → inbox｜值得晚间细看（deepseek-flash）\n"
+                "- 10:09 记忆改动：+ - BOSS 直聘给 HR 发首条打招呼语要自然直奔主题，严禁自称“同学”（用户觉得尬），不要在聊天里补发更正消息，联系 test@example.com 或 13812345678（2026-12-16）。\n"
+                "- 10:09 记忆改动：+ - 旧条文重排不应混入今日新记（2026-11-28）。\n"
+                "- 12:15 #e2003 [phone.delivery] 美团外卖已送达 → wake｜午饭到了及时提醒（deepseek-flash）\n",
+                encoding="utf-8",
+            )
+            (watch_dir / "trail.md").write_text(
+                f"- [{today_str} 05:06] 整理记忆｜改了：memory/topics/user-current.md\n"
+                f"- [{today_str} 10:09] 叫醒主 Agent｜对他说：昨晚排队的传音控股「AI Agent 工程师」刚补投成功啦\n"
+                f"- [{today_str} 14:20] 待看列表｜去过：arxiv.org、huggingface.co\n",
+                encoding="utf-8",
+            )
+            (watch_dir / "wrist-answers.jsonl").write_text(
+                json.dumps(
+                    {
+                        "ts": int(now.timestamp()) - 600,
+                        "at": "2026-12-16T18:10:00+08:00",
+                        "question_id": "q_food_1",
+                        "tag": "外卖口味",
+                        "question": "挑外卖时是不是优先避开重油重辣？",
+                        "answer": "yes",
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            payload = wrist_mind_engine.build_mind_payload(watch_dir=watch_dir, now=now)
+            raw_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            self.assertLess(len(raw_json), 3200, f"/mind payload too large: {len(raw_json)}B")
+            self.assertEqual(payload["schema_version"], 3)
+
+            mem = payload["memory"]
+            self.assertEqual(mem["status_pill"], "05:06 已整理记忆")
+            self.assertEqual(mem["wake_rules"], 3)
+            self.assertEqual(mem["care_rules"], 2)
+            self.assertIn("今日巡守", mem["patrol_line"])
+            self.assertIn("挡掉", mem["patrol_line"])
+
+            # Verify watching_items orders & job_waiting_n enrichment
+            self.assertGreaterEqual(len(mem["watching_items"]), 3)
+            self.assertEqual(mem["watching_items"][0]["chip"], "BOSS")
+            self.assertIn("25 家已投岗位", mem["watching_items"][0]["title"])
+            self.assertEqual(mem["watching_items"][1]["chip"], "天气")
+
+            # Verify trail_items footprints
+            self.assertTrue(any("补投传音控股" in t for t in mem["trail_items"]), mem["trail_items"])
+            self.assertTrue(any("05:06 整理记忆" in t for t in mem["trail_items"]), mem["trail_items"])
+
+            # Verify milestones assembly + PII scrubbing + old-date filtering
+            ms = mem["milestones"]
+            self.assertGreaterEqual(len(ms), 4)
+            self.assertEqual(ms[0]["tag"], "今日新记")
+            self.assertEqual(ms[0]["tone"], "new")
+            self.assertIn("不让你尬", ms[0]["lesson"])
+            self.assertNotIn("test@example.com", ms[0]["lesson"])
+            self.assertNotIn("13812345678", ms[0]["lesson"])
+            self.assertFalse(any("旧条文重排" in m["lesson"] for m in ms))
+            self.assertTrue(any(m["tag"] == "腕上印证" and m["tone"] == "qa" for m in ms))
+            self.assertTrue(any(m["tone"] == "portrait" for m in ms))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -195,17 +195,54 @@ function todayStrCst() {
     'utf-8'
   );
 
+  const tDay = todayStrCst();
+  if (!fs.existsSync(path.join(tmpWatch, 'WATCH.md'))) {
+    fs.writeFileSync(
+      path.join(tmpWatch, 'WATCH.md'),
+      [
+        '## 叫醒我',
+        '- [phone.job] BOSS 直聘有 HR 真人回复或面试邀约时叫我',
+        '- [ambient-today] 明晚若有降雨、降雪或明显降温，睡前提醒带伞添衣',
+        '- [资讯] OpenAI 发布新一代 GPT 正式模型时叫我',
+        '- [游戏] Apex 英雄新赛季与通行证切换公告时叫我',
+        '',
+        '## 留意',
+        '- 深夜 23:00 后非急事不打扰',
+        '- 组会与专注写代码期间保持静音',
+      ].join('\n') + '\n',
+      'utf-8'
+    );
+  }
   fs.writeFileSync(
-    path.join(tmpWatch, 'symbiote-diary.json'),
-    JSON.stringify({
-      milestones: [
-        {
-          date: '12-15',
-          tag: '印证新知',
-          text: '记下啦：这阵子晚睡是因为冲刺求职与项目，早上十点前我都轻手轻脚等你自然醒~'
-        }
-      ]
-    }),
+    path.join(tmpWatch, 'user-current.md'),
+    [
+      '---',
+      `updated: ${tDay}`,
+      '---',
+      '- **作息与日常节律**：他仍是长夜型作息，白天常驻创客空间（12-01 至 12-16 跨会话时间线）。',
+      '- **两条主线**：求职与科研并行，25 家已投岗位在等回复（12-16 仓库核查）。',
+      '- **对助手的期待**：反感机械打扰，看重自然惦记。',
+    ].join('\n') + '\n',
+    'utf-8'
+  );
+  const logEntries = [
+    '- 05:06 整理记忆：complete',
+    `- 10:09 记忆改动：+ - BOSS 直聘给 HR 发首条打招呼/投递语时要自然得体、直奔主题，严禁自称“同学”或过度客套（用户觉得尬），发错也不要在聊天里补发更正消息（${tDay}）。`,
+  ];
+  for (let k = 0; k < 16; k++) {
+    const hh = String(8 + Math.floor(k / 2)).padStart(2, '0');
+    const mm = k % 2 === 0 ? '15' : '45';
+    logEntries.push(`- ${hh}:${mm} #e80${String(k).padStart(2, '0')} [phone.media] 常规动态 ${k} → log｜安静归档不打扰（deepseek-flash）`);
+  }
+  logEntries.push('- 16:30 #e8099 [arXiv AI] Symbiote Memory Agent → inbox｜值得晚间细看（deepseek-flash）');
+  fs.writeFileSync(path.join(tmpWatch, 'log', `${tDay}.md`), logEntries.join('\n') + '\n', 'utf-8');
+  fs.writeFileSync(
+    path.join(tmpWatch, 'trail.md'),
+    [
+      `- [${tDay} 02:35] 待看列表｜去过：nowcoder.com、openai.com`,
+      `- [${tDay} 05:06] 整理记忆｜改了：memory/topics/user-current.md`,
+      `- [${tDay} 10:09] 叫醒主 Agent｜对他说：昨晚排队的传音控股「AI Agent 工程师」刚补投成功啦`,
+    ].join('\n') + '\n',
     'utf-8'
   );
 
@@ -324,9 +361,15 @@ uvicorn.run(app, uds='${mockSock}', log_level='warning')
 
     const rMind = await httpReq('GET', '/mind', { Authorization: `Bearer ${E2E_TOKEN}` });
     const mJson = JSON.parse(rMind.body.toString('utf-8'));
-    console.log(`[v0160-e2e] /mind bytes=${rMind.body.length}, qa_pending=${mJson.qa.pending_count}`);
+    console.log(`[v0160-e2e] /mind bytes=${rMind.body.length}, qa_pending=${mJson.qa.pending_count}, ms0=${mJson.memory.milestones[0] && mJson.memory.milestones[0].tag}`);
     if (mJson.qa.pending_count !== 3) {
       throw new Error(`Expected 3 pending QA items, got ${mJson.qa.pending_count}`);
+    }
+    if (!mJson.memory || !Array.isArray(mJson.memory.watching_items) || mJson.memory.watching_items.length < 2) {
+      throw new Error(`Expected >=2 watching_items in Plan 1 /mind, got ${JSON.stringify(mJson.memory && mJson.memory.watching_items)}`);
+    }
+    if (!mJson.memory.milestones || mJson.memory.milestones[0].tag !== '今日新记') {
+      throw new Error(`Expected slot #0 今日新记 milestone, got ${JSON.stringify(mJson.memory.milestones)}`);
     }
 
     console.log('[v0160-e2e] Starting Vela_Miwear5 emulator...');
@@ -376,10 +419,15 @@ uvicorn.run(app, uds='${mockSock}', log_level='warning')
     await sleep(1200);
     await saveShot(agent, 'v0160_04_qa_all_done.png');
 
-    // Shot 5: Swipe left -> Screen 3「她眼中的你」(已懂 3 题 + 40★ stardust + 印证新知)
+    // Shot 5: Swipe left -> Screen 3「她眼中的你」方案 1（今日新记 + 正替你盯着 + 巡守漏斗与后台足迹）
     await sendSwipeLeft(agent);
     await sleep(1400);
     await saveShot(agent, 'v0160_05_screen3_memory.png');
+
+    // Shot 6: Tap top card (center 216, 138) -> cycles to optimistic「腕上印证」from Screen 2 Q&A!
+    await sendTap(agent, 216, 138);
+    await sleep(750);
+    await saveShot(agent, 'v0160_06_screen3_qa_confirmed.png');
 
     // Verify wrist-answers.jsonl has 3 answers: yes, unsure, no
     const ansLines = fs.readFileSync(path.join(tmpWatch, 'wrist-answers.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));

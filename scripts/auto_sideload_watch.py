@@ -132,6 +132,43 @@ def check_bond_cooldown(
     return {"allowed": True, "last_sideload_ts": last_ts, "remaining_s": remaining_s, "forced": force}
 
 
+def check_watch_foreground_idle(idle_sec: int = 35) -> dict[str, Any]:
+    """检测近 idle_sec 秒内网关是否收到手表端请求，防止前台运行中热覆盖 .rpk 导致 Vela NuttX 重启。"""
+    if idle_sec <= 0:
+        return {"checked": False, "idle": True}
+    try:
+        proc = subprocess.run(
+            [
+                "journalctl",
+                "--user",
+                "-u",
+                "akashic-wrist-bridge.service",
+                "--since",
+                f"-{int(idle_sec)} seconds",
+                "--no-pager",
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=6,
+            check=False,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return {"checked": False, "idle": True}
+
+    if proc.returncode != 0:
+        return {"checked": False, "idle": True}
+
+    watch_hits = [ln.strip() for ln in proc.stdout.splitlines() if "(v=0." in ln or "(v=1." in ln]
+    if watch_hits:
+        raise SideloadGateError(
+            f"Watch quickapp is active in foreground (bridge saw {len(watch_hits)} request(s) in last {idle_sec}s: "
+            f"{watch_hits[-1][-72:]!r}). Exit app to system watchface and wait {idle_sec}s before sideloading "
+            "to prevent Vela hot-overwrite reboot."
+        )
+    return {"checked": True, "idle": True, "idle_sec": idle_sec}
+
+
 def record_sideload_attempt(
     state_path: Path,
     *,
@@ -397,6 +434,7 @@ def run_sideload(
     connect_timeout_sec: int = 25,
     wait_install_sec: int = 90,
     reconnect_timeout_sec: int = 15,
+    require_watch_idle_sec: int = 0,
     dry_run: bool = False,
     adb_runner: Any = None,
     sleep_fn: Callable[[float], None] = time.sleep,
@@ -409,6 +447,7 @@ def run_sideload(
         cooldown_hours=cooldown_hours,
         force=force_bypass_cooldown,
     )
+    fg_idle = check_watch_foreground_idle(require_watch_idle_sec)
 
     remote_rpk = f"{PHONE_STAGE_DIR}/{artifact['name']}"
     steps_log: list[str] = []
@@ -420,6 +459,7 @@ def run_sideload(
             "method": "uiautomator_astrobox_picker",
             "artifact": artifact,
             "cooldown": cooldown,
+            "foreground_idle": fg_idle,
             "planned_remote_rpk": remote_rpk,
             "allow_disable_mi_health": allow_disable_mi_health,
         }
@@ -742,6 +782,12 @@ def main() -> int:
         help="Skip pm disable-user and only run am force-stop com.mi.health",
     )
     ap.add_argument("--wait-install-sec", type=int, default=90)
+    ap.add_argument(
+        "--require-watch-idle-sec",
+        type=int,
+        default=35,
+        help="Require zero watch HTTP traffic on akashic-wrist-bridge for N seconds before sideload (0 to skip)",
+    )
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--probe-sg7", action="store_true", help="Run read-only SG-7 phone/ADB/AstroBox/BT probe")
     args = ap.parse_args()
@@ -766,6 +812,7 @@ def main() -> int:
             force_bypass_cooldown=args.force_bypass_cooldown,
             allow_disable_mi_health=args.allow_disable_mi_health,
             wait_install_sec=args.wait_install_sec,
+            require_watch_idle_sec=args.require_watch_idle_sec,
             dry_run=args.dry_run,
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))

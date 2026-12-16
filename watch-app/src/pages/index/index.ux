@@ -261,76 +261,89 @@
       </div>
 
       <!-- ======================================================
-           第 3 屏：她眼中的你（零大图实色暮光快路径，横滑 60fps 零 Alpha 叠绘）
+           第 3 屏：她眼中的你 · 方案 1「懂你也在替你盯」
+           （零大图 100% 实色暮光快路径，真实记忆画像 + 在盯嘱托 + 守夜足迹）
            ====================================================== -->
       <div class="page-slide slide-memory">
         <div class="sub-header">
           <text class="sub-title">她眼中的你</text>
           <div class="fresh-pill" onclick="onRefreshAll">
-            <div class="mood-dot" style="background-color: #f0abfc;"></div>
-            <text class="fresh-txt">相识第 {{daysTogether}} 天</text>
+            <div class="fresh-dot" style="background-color: #6ee7b7;"></div>
+            <text class="fresh-txt">{{memStatusPill}}</text>
           </div>
         </div>
 
-        <!-- 羁绊星砂 + 认知规模总览卡 -->
-        <div class="growth-hero-card" onclick="onRefreshAll">
-          <div class="bond-top-row">
-            <text class="bond-lv-txt">Lv.{{bondLevel}} {{bondTitle}}</text>
-            <text class="bond-pts-txt">★ {{stardustTotal}} / {{nextLevelStardust}}</text>
-          </div>
-          <div class="bond-bar-track">
-            <div class="bond-bar-fill" style="width: {{bondBarWidth}}px;"></div>
-          </div>
-          <div class="cog-chips-row">
-            <text class="cog-chip">{{memRulesCount}} 条默契</text>
-            <text class="cog-sep">·</text>
-            <text class="cog-chip">{{memCasesCount}} 个判例</text>
-            <text class="cog-sep">·</text>
-            <text class="cog-chip">已懂 {{qaAnsweredTotal}} 题</text>
-          </div>
-          <text class="taste-txt">记得你：{{memTasteLine}}</text>
-        </div>
-
-        <!-- 可翻阅「她学到的事」认知里程碑卡 -->
-        <div class="milestone-card" if="{{hasMilestone}}" onclick="onNextMilestone">
-          <div class="ms-top">
-            <div class="ms-left">
-              <div class="ms-date-pill">
-                <text class="ms-date-txt">{{msDate}}</text>
+        <!-- 顶部核心卡：今日新记 / 腕上印证 / Dream 近况画像（轻点翻页） -->
+        <div class="p3-main-card" onclick="onNextMilestone">
+          <div class="p3-ms-top">
+            <div class="p3-ms-left">
+              <div
+                class="p3-tag-pill"
+                style="background-color: {{msToneBg}}; border-color: {{msToneBorder}};"
+              >
+                <text class="p3-tag-txt" style="color: {{msToneColor}};">{{msTag}}</text>
               </div>
-              <div class="ms-tag-pill">
-                <text class="ms-tag-txt">{{msTag}}</text>
+              <div class="p3-date-pill">
+                <text class="p3-date-txt">{{msDate}}</text>
               </div>
             </div>
-            <text class="ms-idx">进化 {{msIdxLabel}} ></text>
+            <text class="p3-ms-idx">{{msIdxLabel}} ></text>
           </div>
-          <text class="ms-lesson">{{msLesson}}</text>
-        </div>
 
-        <div class="milestone-card" if="{{!hasMilestone}}" onclick="onRefreshAll">
-          <text class="ms-empty-title">正在记录你们的新默契~</text>
-          <text class="ms-lesson">{{memDreamNote}}</text>
-        </div>
+          <text class="p3-ms-lesson" if="{{hasMilestone}}">{{msLesson}}</text>
+          <text class="p3-ms-lesson" if="{{!hasMilestone}}">{{memDreamNote}}</text>
 
-        <!-- 底部生活足迹与微徽章 -->
-        <div class="memory-foot-strip" onclick="onRefreshAll">
-          <text class="foot-vital-txt">{{journalVitalLine}}</text>
-          <div class="foot-badge-row">
-            <text class="badge-strip-lbl">徽章 {{badgesUnlocked}}/{{badgesTotal}}</text>
-            <div class="badge-chip" if="{{badge0 !== ''}}">
-              <text class="badge-chip-txt">{{badge0}}</text>
+          <div class="p3-ms-foot">
+            <text class="p3-ms-src">{{msSource}}</text>
+            <div class="p3-ms-dots" if="{{memMsCount > 1}}">
+              <div class="{{memMsIdx === 0 ? 'msdot-on' : 'msdot'}}"></div>
+              <div class="{{memMsIdx === 1 ? 'msdot-on' : 'msdot'}}" if="{{memMsCount >= 2}}"></div>
+              <div class="{{memMsIdx === 2 ? 'msdot-on' : 'msdot'}}" if="{{memMsCount >= 3}}"></div>
+              <div class="{{memMsIdx === 3 ? 'msdot-on' : 'msdot'}}" if="{{memMsCount >= 4}}"></div>
+              <div class="{{memMsIdx === 4 ? 'msdot-on' : 'msdot'}}" if="{{memMsCount >= 5}}"></div>
             </div>
-            <div class="badge-chip" if="{{badge1 !== ''}}">
-              <text class="badge-chip-txt">{{badge1}}</text>
-            </div>
-            <div class="badge-chip" if="{{badge2 !== ''}}">
-              <text class="badge-chip-txt">{{badge2}}</text>
-            </div>
-            <text class="badge-empty-txt" if="{{badge0 === ''}}">{{memDreamNote}}</text>
           </div>
         </div>
 
-        <text class="sub-hint">{{journalStatusLine}}</text>
+        <!-- 中部卡：正替你盯着（源自 watch/WATCH.md 活跃嘱托与分寸，轻点轮换） -->
+        <div class="p3-watch-card" onclick="onNextWatching">
+          <div class="p3-watch-head">
+            <text class="p3-watch-title">正替你盯着</text>
+            <text class="p3-watch-meta">{{watchHeaderMeta}}</text>
+          </div>
+
+          <div class="p3-watch-row">
+            <div class="p3-wleft">
+              <div class="p3-wdot" style="background-color: {{watchRow0Dot}};"></div>
+              <text class="p3-wtitle">{{watchRow0Title}}</text>
+            </div>
+            <div
+              class="p3-wchip"
+              style="background-color: {{watchRow0ChipBg}}; border-color: {{watchRow0ChipBorder}};"
+            >
+              <text class="p3-wchip-txt" style="color: {{watchRow0ChipColor}};">{{watchRow0Chip}}</text>
+            </div>
+          </div>
+
+          <div class="p3-watch-row">
+            <div class="p3-wleft">
+              <div class="p3-wdot" style="background-color: {{watchRow1Dot}};"></div>
+              <text class="p3-wtitle">{{watchRow1Title}}</text>
+            </div>
+            <div
+              class="p3-wchip"
+              style="background-color: {{watchRow1ChipBg}}; border-color: {{watchRow1ChipBorder}};"
+            >
+              <text class="p3-wchip-txt" style="color: {{watchRow1ChipColor}};">{{watchRow1Chip}}</text>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部条：今日巡守漏斗 + 真实后台足迹（源自 watch/log 与 watch/trail.md，轻点轮换） -->
+        <div class="p3-foot-card" onclick="onNextTrail">
+          <text class="p3-patrol-txt">{{memPatrolLine}}</text>
+          <text class="p3-trail-txt">{{curTrailLine}}</text>
+        </div>
       </div>
     </swiper>
 
@@ -353,12 +366,12 @@ import vibrator from '@system.vibrator'
 import { API_BASE, WRIST_TOKEN } from '../../common/local_secret'
 
 const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-const WRIST_VER = '0.18.0'
+const WRIST_VER = '0.19.0'
 const AWAKE_NORMAL_MS = 120000
 const AWAKE_MUSIC_MS = 300000
 const CACHE_KEY = 'akashic_pad_cache_v1'
 const WORLD_CACHE_KEY = 'akashic_world_cache_v2'
-const MIND_CACHE_KEY = 'akashic_mind_cache_v2'
+const MIND_CACHE_KEY = 'akashic_mind_cache_v3'
 const MOOD_CACHE_KEY = 'akashic_ambient_mood_v1'
 
 const ASSETS = {
@@ -602,7 +615,7 @@ export default {
     curQaContext: '想一点点更懂你的日常偏好~',
     curQaQuestion: '',
     qaFeedbackLine: '随手点一下 +5★ · 静默不催答',
-    // Screen 3: She Sees You (她眼中的你 · 成长记忆馆)
+    // Screen 3: She Sees You — Plan 1 (懂你也在替你盯 · 真实记忆画像 + 在盯嘱托 + 守夜足迹)
     daysTogether: 1,
     stardustTotal: 0,
     bondLevel: 1,
@@ -610,17 +623,44 @@ export default {
     levelFloor: 0,
     nextLevelStardust: 100,
     bondBarWidth: 16,
+    memStatusPill: '同步记忆中',
     memRulesCount: 0,
+    memWakeRules: 0,
+    memCareRules: 0,
     memCasesCount: 0,
     memTasteLine: '正在熟悉你的日常品味…',
     memDreamNote: '答过的小好奇会在夜间沉淀进记忆',
     memMilestones: [],
     memMsIdx: 0,
+    memMsCount: 0,
     hasMilestone: false,
-    msDate: '',
-    msTag: '',
-    msIdxLabel: '1/1',
+    msDate: '--/--',
+    msTag: '记在心上',
+    msToneColor: '#ffffff',
+    msToneBg: '#6b3b96',
+    msToneBorder: '#e9d5ff',
+    msIdxLabel: '1 / 1',
     msLesson: '',
+    msSource: '源自近况记忆 · 轻点翻页',
+    memWatchItems: [],
+    memWatchPairIdx: 0,
+    watchHeaderMeta: '哨兵值守中',
+    watchRow0Dot: '#6ee7b7',
+    watchRow0Title: '全天候静默筛噪 · 急事才轻推叫你',
+    watchRow0Chip: '值守',
+    watchRow0ChipBg: '#1f5445',
+    watchRow0ChipBorder: '#6ee7b7',
+    watchRow0ChipColor: '#d1fae5',
+    watchRow1Dot: '#7dd3fc',
+    watchRow1Title: '深夜与专注时段自动安静守候',
+    watchRow1Chip: '分寸',
+    watchRow1ChipBg: '#25527a',
+    watchRow1ChipBorder: '#7dd3fc',
+    watchRow1ChipColor: '#e0f2fe',
+    memPatrolLine: '哨兵轻声值守中',
+    memTrailItems: [],
+    memTrailIdx: 0,
+    curTrailLine: '后台足迹：等待同步近期守夜记录',
     liveNowLine: '正在同步现实世界…',
     journalCraftLine: '等待同步今日笔记与星砂',
     journalVitalLine: '等待同步小米健康体征',
@@ -630,7 +670,7 @@ export default {
     badge0: '',
     badge1: '',
     badge2: '',
-    journalStatusLine: '轻点进化卡翻阅记忆 · 右滑回小好奇'
+    journalStatusLine: '轻点卡片翻阅记忆与嘱托'
   },
 
   onInit() {
@@ -1669,20 +1709,136 @@ export default {
     }
   },
 
+  msToneStyle(tone) {
+    // 100% 实色不透明宝石胶囊，区分今日新记 / 腕上印证 / Dream 画像 / 手账润色
+    if (tone === 'new') return { color: '#fef08a', bg: '#7a4626', border: '#facc15' }
+    if (tone === 'qa') return { color: '#fce7f3', bg: '#7d346b', border: '#f9a8d4' }
+    if (tone === 'portrait') return { color: '#e0f2fe', bg: '#275782', border: '#7dd3fc' }
+    return { color: '#ffffff', bg: '#6b3b96', border: '#e9d5ff' }
+  },
+
+  watchToneStyle(tone) {
+    if (tone === 'green') return { dot: '#6ee7b7', color: '#d1fae5', bg: '#1f5445', border: '#6ee7b7' }
+    if (tone === 'blue') return { dot: '#7dd3fc', color: '#e0f2fe', bg: '#25527a', border: '#7dd3fc' }
+    if (tone === 'gold') return { dot: '#fde68a', color: '#fef08a', bg: '#734625', border: '#facc15' }
+    return { dot: '#e9d5ff', color: '#faf5ff', bg: '#5a348c', border: '#d8b4fe' }
+  },
+
   syncCurrentMilestone() {
     const list = Array.isArray(this.memMilestones) ? this.memMilestones : []
+    this.setIfDiff('memMsCount', list.length)
     if (list.length === 0) {
       this.setIfDiff('hasMilestone', false)
+      this.setIfDiff('msTag', '记忆沉淀')
+      this.setIfDiff('msDate', '相识 ' + this.daysTogether + ' 天')
+      this.setIfDiff('msIdxLabel', '1 / 1')
+      this.setIfDiff('msSource', '答过的小好奇会在夜间 Dream 并入记忆')
+      const defTone = this.msToneStyle('diary')
+      this.setIfDiff('msToneColor', defTone.color)
+      this.setIfDiff('msToneBg', defTone.bg)
+      this.setIfDiff('msToneBorder', defTone.border)
       return
     }
     const i = ((this.memMsIdx % list.length) + list.length) % list.length
     this.memMsIdx = i
     const m = list[i]
+    const ts = this.msToneStyle(String(m.tone || 'diary'))
     this.setIfDiff('hasMilestone', true)
-    this.setIfDiff('msDate', String(m.date || ''))
-    this.setIfDiff('msTag', String(m.tag || '成长判例'))
-    this.setIfDiff('msIdxLabel', (i + 1) + '/' + list.length)
+    this.setIfDiff('msDate', String(m.date || '--/--'))
+    this.setIfDiff('msTag', String(m.tag || '记在心上'))
+    this.setIfDiff('msToneColor', ts.color)
+    this.setIfDiff('msToneBg', ts.bg)
+    this.setIfDiff('msToneBorder', ts.border)
+    this.setIfDiff('msIdxLabel', (i + 1) + ' / ' + list.length)
     this.setIfDiff('msLesson', String(m.lesson || ''))
+    this.setIfDiff('msSource', String(m.source || '源自近况记忆 · 轻点翻页'))
+  },
+
+  syncWatchingPair() {
+    const items = Array.isArray(this.memWatchItems) ? this.memWatchItems : []
+    const wakeN = this.memWakeRules
+    const careN = this.memCareRules
+    let meta = (wakeN > 0 || careN > 0)
+      ? (wakeN + ' 项嘱托 · ' + careN + ' 条分寸')
+      : (this.memRulesCount > 0 ? (this.memRulesCount + ' 条默契守则') : '哨兵值守中')
+    if (items.length > 2) {
+      meta = meta + ' >'
+    }
+    this.setIfDiff('watchHeaderMeta', meta)
+
+    let r0 = null
+    let r1 = null
+    if (items.length >= 2) {
+      const pairCount = Math.ceil(items.length / 2)
+      const pIdx = ((this.memWatchPairIdx % pairCount) + pairCount) % pairCount
+      this.memWatchPairIdx = pIdx
+      const start = pIdx * 2
+      r0 = items[start % items.length]
+      r1 = items[(start + 1) % items.length]
+    } else if (items.length === 1) {
+      this.memWatchPairIdx = 0
+      r0 = items[0]
+      r1 = {
+        title: '其余 ' + Math.max(1, careN) + ' 条静音与相处分寸生效中',
+        chip: '分寸',
+        tone: 'blue'
+      }
+    } else {
+      this.memWatchPairIdx = 0
+      r0 = { title: '全天候静默筛噪 · 急事才轻推叫你', chip: '值守', tone: 'green' }
+      r1 = { title: '深夜与专注时段自动安静守候', chip: '分寸', tone: 'blue' }
+    }
+
+    const t0 = this.watchToneStyle(String(r0.tone || 'green'))
+    this.setIfDiff('watchRow0Dot', t0.dot)
+    this.setIfDiff('watchRow0Title', String(r0.title || ''))
+    this.setIfDiff('watchRow0Chip', String(r0.chip || '嘱托'))
+    this.setIfDiff('watchRow0ChipBg', t0.bg)
+    this.setIfDiff('watchRow0ChipBorder', t0.border)
+    this.setIfDiff('watchRow0ChipColor', t0.color)
+
+    const t1 = this.watchToneStyle(String(r1.tone || 'blue'))
+    this.setIfDiff('watchRow1Dot', t1.dot)
+    this.setIfDiff('watchRow1Title', String(r1.title || ''))
+    this.setIfDiff('watchRow1Chip', String(r1.chip || '分寸'))
+    this.setIfDiff('watchRow1ChipBg', t1.bg)
+    this.setIfDiff('watchRow1ChipBorder', t1.border)
+    this.setIfDiff('watchRow1ChipColor', t1.color)
+  },
+
+  syncCurrentTrail() {
+    const list = Array.isArray(this.memTrailItems) ? this.memTrailItems : []
+    if (list.length === 0) {
+      this.setIfDiff('curTrailLine', '后台足迹：' + this.memDreamNote)
+      return
+    }
+    const i = ((this.memTrailIdx % list.length) + list.length) % list.length
+    this.memTrailIdx = i
+    this.setIfDiff('curTrailLine', String(list[i] || ''))
+  },
+
+  insertOptimisticQaMilestone(card, answer) {
+    if (!card || (answer !== 'yes' && answer !== 'no')) return
+    let stmt = String(card.question || '').replace(/[？?~。\s]+$/g, '')
+    stmt = stmt.replace(/是不是/g, '').replace(/(好吗|对不对|是吗|吗)$/g, '').replace(/^[，,\s]+|[，,\s]+$/g, '')
+    if (!stmt) return
+    const prefix = answer === 'yes' ? '已确认：' : '记正啦（并非）：'
+    const tagShort = String(card.tag || '问答').slice(0, 4)
+    const entry = {
+      date: this.hourStr + ':' + this.minStr + ' ' + tagShort,
+      tag: '腕上印证',
+      tone: 'qa',
+      lesson: prefix + stmt + '~',
+      source: '源自腕上问答 · 今晚 Dream 并入记忆'
+    }
+    const cur = Array.isArray(this.memMilestones) ? this.memMilestones.slice() : []
+    let insertAt = 0
+    while (insertAt < cur.length && (cur[insertAt].tone === 'diary' || cur[insertAt].tone === 'new')) {
+      insertAt += 1
+    }
+    cur.splice(insertAt, 0, entry)
+    this.memMilestones = cur.slice(0, 5)
+    this.syncCurrentMilestone()
   },
 
   applyMindData(data) {
@@ -1700,24 +1856,62 @@ export default {
     if (typeof mem.days_together === 'number' && mem.days_together > 0) {
       this.setIfDiff('daysTogether', mem.days_together)
     }
+    const pill = mem.status_pill ? String(mem.status_pill) : ('相识第 ' + this.daysTogether + ' 天')
+    this.setIfDiff('memStatusPill', pill)
     this.setIfDiff('memRulesCount', Number(mem.rules_count || 0))
+    this.setIfDiff('memWakeRules', Number(mem.wake_rules || 0))
+    this.setIfDiff('memCareRules', Number(mem.care_rules || 0))
     this.setIfDiff('memCasesCount', Number(mem.cases_count || 0))
     this.setIfDiff('memTasteLine', String(mem.taste_line || '正在熟悉你的日常品味~'))
     this.setIfDiff('memDreamNote', String(mem.dream_note || '答过的小好奇会在夜间沉淀进记忆'))
+
     this.memMilestones = Array.isArray(mem.milestones) ? mem.milestones.slice(0, 5) : []
     if (this.memMsIdx >= this.memMilestones.length) this.memMsIdx = 0
     this.syncCurrentMilestone()
+
+    this.memWatchItems = Array.isArray(mem.watching_items) ? mem.watching_items.slice(0, 6) : []
+    this.syncWatchingPair()
+
+    const patrol = mem.patrol_line
+      ? String(mem.patrol_line)
+      : ('哨兵轻声值守中 · 相识第 ' + this.daysTogether + ' 天')
+    this.setIfDiff('memPatrolLine', patrol)
+    this.memTrailItems = Array.isArray(mem.trail_items) ? mem.trail_items.slice(0, 4) : []
+    if (this.memTrailIdx >= this.memTrailItems.length) this.memTrailIdx = 0
+    this.syncCurrentTrail()
   },
 
   onNextMilestone() {
     this.bumpScreenAwake()
-    if (!this.hasMilestone) {
+    if (!this.hasMilestone || this.memMsCount <= 1) {
       this.onRefreshAll()
       return
     }
     this.buzz()
     this.memMsIdx = this.memMsIdx + 1
     this.syncCurrentMilestone()
+  },
+
+  onNextWatching() {
+    this.bumpScreenAwake()
+    if (!Array.isArray(this.memWatchItems) || this.memWatchItems.length <= 2) {
+      this.onRefreshAll()
+      return
+    }
+    this.buzz()
+    this.memWatchPairIdx = this.memWatchPairIdx + 1
+    this.syncWatchingPair()
+  },
+
+  onNextTrail() {
+    this.bumpScreenAwake()
+    if (!Array.isArray(this.memTrailItems) || this.memTrailItems.length <= 1) {
+      this.onRefreshAll()
+      return
+    }
+    this.buzz()
+    this.memTrailIdx = this.memTrailIdx + 1
+    this.syncCurrentTrail()
   },
 
   loadCachedPad() {
@@ -2039,6 +2233,7 @@ export default {
     this.qaAnsweredToday = this.qaAnsweredToday + 1
     this.qaAnsweredTotal = this.qaAnsweredTotal + 1
     this.syncCurrentQaCard()
+    this.insertOptimisticQaMilestone(card, answer)
 
     const optimistic = answer === 'yes'
       ? '好耶记下啦 +5★，今晚写进记忆~'
@@ -2808,205 +3003,263 @@ export default {
 }
 
 /* ==========================================
-   第 3 屏：成长记忆馆（零大图实色暮光卡 + 进化里程碑）
+   第 3 屏：她眼中的你 · 方案 1「懂你也在替你盯」
+   （100% 实色不透明宝石卡，零位图、零 rgba 混合，60fps 快路径）
    ========================================== */
-.growth-hero-card {
+.p3-main-card {
   position: absolute;
-  left: 28px;
-  top: 54px;
-  width: 376px;
-  height: 118px;
+  left: 26px;
+  top: 56px;
+  width: 380px;
+  height: 166px;
   padding-left: 18px;
   padding-right: 18px;
   padding-top: 12px;
-  padding-bottom: 12px;
+  padding-bottom: 10px;
+  border-radius: 24px;
+  background-color: #3b2e7e;
+  border-width: 1px;
+  border-color: #b4a3f0;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.p3-main-card:active {
+  background-color: #493996;
+}
+
+.p3-ms-top {
+  width: 344px;
+  height: 24px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.p3-ms-left {
+  flex-direction: row;
+  align-items: center;
+}
+
+.p3-tag-pill {
+  height: 23px;
+  padding-left: 9px;
+  padding-right: 9px;
+  border-radius: 12px;
+  border-width: 1px;
+  justify-content: center;
+  align-items: center;
+  margin-right: 6px;
+}
+
+.p3-tag-txt {
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.p3-date-pill {
+  height: 23px;
+  padding-left: 9px;
+  padding-right: 9px;
+  border-radius: 12px;
+  background-color: #4a3b94;
+  border-width: 1px;
+  border-color: #9e8be0;
+  justify-content: center;
+  align-items: center;
+}
+
+.p3-date-txt {
+  font-size: 12px;
+  font-weight: bold;
+  color: #f3ecff;
+}
+
+.p3-ms-idx {
+  font-size: 13px;
+  font-weight: bold;
+  color: #efe8ff;
+}
+
+.p3-ms-lesson {
+  width: 344px;
+  font-size: 19px;
+  font-weight: bold;
+  line-height: 28px;
+  color: #ffffff;
+  lines: 3;
+  text-overflow: ellipsis;
+}
+
+.p3-ms-foot {
+  width: 344px;
+  height: 16px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.p3-ms-src {
+  width: 266px;
+  font-size: 11px;
+  color: #b8aae8;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.p3-ms-dots {
+  flex-direction: row;
+  align-items: center;
+}
+
+.msdot {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background-color: #6f5fb8;
+  margin-left: 4px;
+}
+
+.msdot-on {
+  width: 12px;
+  height: 5px;
+  border-radius: 3px;
+  background-color: #fde68a;
+  margin-left: 4px;
+}
+
+.p3-watch-card {
+  position: absolute;
+  left: 26px;
+  top: 234px;
+  width: 380px;
+  height: 132px;
+  padding-left: 14px;
+  padding-right: 14px;
+  padding-top: 10px;
+  padding-bottom: 10px;
   border-radius: 22px;
-  background-color: #352a73;
+  background-color: #342970;
   border-width: 1px;
   border-color: #9e8be0;
   flex-direction: column;
   justify-content: space-between;
 }
 
-.bond-top-row {
-  width: 340px;
+.p3-watch-card:active {
+  background-color: #413488;
+}
+
+.p3-watch-head {
+  width: 352px;
+  height: 20px;
+  padding-left: 4px;
+  padding-right: 4px;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
 }
 
-.bond-lv-txt { font-size: 19px; font-weight: bold; color: #ffffff; }
-.bond-pts-txt { font-size: 14px; font-weight: bold; color: #fef08a; }
-
-.bond-bar-track {
-  width: 340px;
-  height: 8px;
-  border-radius: 4px;
-  background-color: #4c3f91;
-  flex-direction: row;
-  align-items: center;
-}
-
-.bond-bar-fill {
-  height: 8px;
-  border-radius: 4px;
-  background-color: #f5d0fe;
-}
-
-.cog-chips-row {
-  width: 340px;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-}
-
-.cog-chip { font-size: 13px; font-weight: bold; color: #ffffff; }
-.cog-sep { font-size: 13px; color: #b7a8eb; margin-left: 8px; margin-right: 8px; }
-
-.taste-txt {
-  width: 340px;
-  font-size: 13px;
-  color: #f4eeff;
-  lines: 1;
-  text-overflow: ellipsis;
-}
-
-.milestone-card {
-  position: absolute;
-  left: 28px;
-  top: 182px;
-  width: 376px;
-  height: 146px;
-  padding-left: 18px;
-  padding-right: 18px;
-  padding-top: 14px;
-  padding-bottom: 12px;
-  border-radius: 22px;
-  background-color: #302569;
-  border-width: 1px;
-  border-color: #8e7cd6;
-  flex-direction: column;
-  justify-content: flex-start;
-}
-
-.milestone-card:active {
-  background-color: #413387;
-}
-
-.ms-top {
-  width: 340px;
-  height: 26px;
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.ms-left {
-  flex-direction: row;
-  align-items: center;
-}
-
-.ms-date-pill {
-  height: 24px;
-  padding-left: 9px;
-  padding-right: 9px;
-  border-radius: 12px;
-  background-color: #2d6496;
-  border-width: 1px;
-  border-color: #93c5fd;
-  justify-content: center;
-  align-items: center;
-  margin-right: 6px;
-}
-
-.ms-date-txt { font-size: 12px; font-weight: bold; color: #ffffff; }
-
-.ms-tag-pill {
-  height: 24px;
-  padding-left: 9px;
-  padding-right: 9px;
-  border-radius: 12px;
-  background-color: #6b3b96;
-  border-width: 1px;
-  border-color: #e9d5ff;
-  justify-content: center;
-  align-items: center;
-}
-
-.ms-tag-txt { font-size: 12px; font-weight: bold; color: #ffffff; }
-.ms-idx { font-size: 13px; font-weight: bold; color: #efe8ff; }
-.ms-empty-title { font-size: 16px; font-weight: bold; color: #ffffff; margin-bottom: 6px; }
-
-.ms-lesson {
-  width: 340px;
-  margin-top: 10px;
+.p3-watch-title {
   font-size: 14px;
   font-weight: bold;
-  line-height: 21px;
-  color: #ffffff;
-  lines: 4;
-  text-overflow: ellipsis;
+  color: #fde68a;
 }
 
-.memory-foot-strip {
-  position: absolute;
-  left: 28px;
-  top: 338px;
-  width: 376px;
-  height: 68px;
-  padding-left: 16px;
-  padding-right: 16px;
-  padding-top: 9px;
-  padding-bottom: 9px;
-  border-radius: 18px;
-  background-color: #2d2363;
-  border-width: 1px;
-  border-color: #7e6dc2;
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.foot-vital-txt {
-  width: 344px;
-  font-size: 13px;
+.p3-watch-meta {
+  font-size: 12px;
   font-weight: bold;
-  color: #dcfce7;
-  lines: 1;
-  text-overflow: ellipsis;
+  color: #d4c8ff;
 }
 
-.foot-badge-row {
-  width: 344px;
+.p3-watch-row {
+  width: 352px;
+  height: 38px;
+  padding-left: 10px;
+  padding-right: 8px;
+  border-radius: 12px;
+  background-color: #2c2262;
+  border-width: 1px;
+  border-color: #6e5eb8;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.p3-wleft {
+  width: 274px;
   flex-direction: row;
   align-items: center;
 }
 
-.badge-strip-lbl { font-size: 12px; font-weight: bold; color: #ede5ff; margin-right: 8px; }
+.p3-wdot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  margin-right: 8px;
+}
 
-.badge-chip {
+.p3-wtitle {
+  width: 258px;
+  font-size: 14px;
+  font-weight: bold;
+  color: #ffffff;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.p3-wchip {
   height: 22px;
-  padding-left: 9px;
-  padding-right: 9px;
-  margin-right: 6px;
+  padding-left: 8px;
+  padding-right: 8px;
   border-radius: 11px;
-  background-color: #64388e;
   border-width: 1px;
-  border-color: #d8b4fe;
   justify-content: center;
   align-items: center;
 }
 
-.badge-chip-txt { font-size: 12px; font-weight: bold; color: #ffffff; }
-.badge-empty-txt { font-size: 12px; color: #dfd4ff; lines: 1; text-overflow: ellipsis; }
+.p3-wchip-txt {
+  font-size: 11px;
+  font-weight: bold;
+}
 
-.sub-hint {
+.p3-foot-card {
   position: absolute;
-  left: 34px;
-  top: 414px;
-  width: 364px;
-  font-size: 13px;
-  color: #e5dcff;
-  text-align: center;
+  left: 26px;
+  top: 378px;
+  width: 380px;
+  height: 54px;
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  border-radius: 18px;
+  background-color: #2c2262;
+  border-width: 1px;
+  border-color: #6e5eb8;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.p3-foot-card:active {
+  background-color: #392d7a;
+}
+
+.p3-patrol-txt {
+  width: 348px;
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: bold;
+  color: #6ee7b7;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.p3-trail-txt {
+  width: 348px;
+  font-size: 12px;
+  line-height: 17px;
+  color: #e2d9ff;
   lines: 1;
   text-overflow: ellipsis;
 }
