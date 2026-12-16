@@ -836,6 +836,63 @@ class WristGatewayAsyncTests(unittest.TestCase):
             self.assertTrue(any(m["tag"] == "腕上印证" and m["tone"] == "qa" for m in ms))
             self.assertTrue(any(m["tone"] == "portrait" for m in ms))
 
+    def test_mdns_adb_srv_parser_and_auto_reconnect(self) -> None:
+        # Real captured RFC 6762 mDNS packet from Xiaomi 14 (_adb-tls-connect._tcp.local, port 35443)
+        real_pkt = bytes.fromhex(
+            "000084000000000100000007"
+            "105F6164622D746C732D636F6E6E656374045F746370056C6F63616C00000C0001000011940016"
+            "136164622D32346566393336352D43794A757541C00C"
+            "10416E64726F69645F4E33463458373637C022001C8001000000780010FE8000000000000014155BFFFE0EC076"
+            "C049002F8001000000780008C049000440000008"
+            "C049001C800100000078001024098A3105D2843114155BFFFE0EC076"
+            "C0330010800100001194004414676976656E5F6E616D653D5869616F6D692031340F73657269616C3D323465663933363505763D322E30086170693D33372E300F6E616D653D3233313237504E304343"
+            "C033002F8001000000780009C03300050000800040"
+            "C04900018001000000780004C0A81F6E"
+            "C03300218001000000780008000000008A73C049"
+        )
+        parsed = auto_sideload_watch._parse_mdns_adb_packet("192.168.31.110", real_pkt)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["endpoint"], "192.168.31.110:35443")
+        self.assertEqual(parsed[0]["serial"], "24ef9365")
+        self.assertEqual(parsed[0]["given_name"], "Xiaomi 14")
+        self.assertEqual(parsed[0]["model"], "23127PN0CC")
+
+        with tempfile.TemporaryDirectory(prefix="wrist_mdns_", dir="/tmp") as td:
+            st_path = Path(td) / "sideload_state.json"
+            auto_sideload_watch.record_adb_endpoint_profile(
+                st_path, endpoint="192.168.31.110:32801", adb_serial="24ef9365", given_name="Xiaomi 14"
+            )
+            connected_ep = ""
+
+            def _mock_adb(_bin: str, _ser: str, args: list[str], *, timeout: int = 20) -> subprocess.CompletedProcess[str]:
+                nonlocal connected_ep
+                if args == ["devices", "-l"]:
+                    if connected_ep == "192.168.31.110:35443":
+                        return subprocess.CompletedProcess(
+                            args, 0, stdout="List of devices attached\n192.168.31.110:35443 device model:23127PN0CC\n", stderr=""
+                        )
+                    return subprocess.CompletedProcess(args, 0, stdout="List of devices attached\n", stderr="")
+                if args[0] == "connect":
+                    if args[1] == "192.168.31.110:35443":
+                        connected_ep = args[1]
+                    return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+            attached, meta = auto_sideload_watch.ensure_wireless_adb_connected(
+                _mock_adb,
+                "adb",
+                state_path=st_path,
+                auto_discover=True,
+                discover_fn=lambda: parsed,
+            )
+            self.assertEqual(len(attached), 1)
+            self.assertTrue(meta["auto_reconnected"])
+            self.assertEqual(meta["method"], "lan_mdns_srv")
+            self.assertEqual(meta["endpoint"], "192.168.31.110:35443")
+            saved = auto_sideload_watch.load_sideload_state(st_path)
+            self.assertEqual(saved["last_adb_endpoint"], "192.168.31.110:35443")
+            self.assertEqual(saved["paired_adb_serial"], "24ef9365")
+
 
 if __name__ == "__main__":
     unittest.main()

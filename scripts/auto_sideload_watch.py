@@ -24,6 +24,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import socket
+import struct
 import subprocess
 import sys
 import time
@@ -46,6 +48,20 @@ ASTROBOX_ACTIVITY = "moe.astralsight.astrobox/.MainActivity"
 PHONE_STAGE_DIR = "/sdcard/Download/akashic-wrist"
 PHONE_UI_XML = "/data/local/tmp/akashic_ui.xml"
 DEFAULT_WATCH_KEYWORD = "REDMI Watch"
+WSL_POWERSHELL_BIN = Path("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe")
+MDNS_GROUP_IP = "224.0.0.251"
+MDNS_PORT = 5353
+# RFC 6762 DNS-SD PTR query for _adb-tls-connect._tcp.local (QU unicast-response bit set)
+ADB_MDNS_PTR_QUERY = bytes(
+    [
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        16, *b"_adb-tls-connect",
+        4, *b"_tcp",
+        5, *b"local",
+        0x00,
+        0x00, 0x0C, 0x80, 0x01,
+    ]
+)
 
 _BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 _LA_CREATED_RE = re.compile(r"Live activity ([0-9A-Za-z_-]+) created\.")
@@ -167,6 +183,290 @@ def check_watch_foreground_idle(idle_sec: int = 35) -> dict[str, Any]:
             "to prevent Vela hot-overwrite reboot."
         )
     return {"checked": True, "idle": True, "idle_sec": idle_sec}
+
+
+def record_adb_endpoint_profile(
+    state_path: Path,
+    *,
+    endpoint: str,
+    adb_serial: str = "",
+    given_name: str = "",
+) -> None:
+    """持久化无线调试设备指纹与最近连通端点，供下次跨端口漂移自动重连。"""
+    if not endpoint:
+        return
+    state = load_sideload_state(state_path)
+    changed = False
+    if state.get("last_adb_endpoint") != endpoint:
+        state["last_adb_endpoint"] = endpoint
+        changed = True
+    if adb_serial and state.get("paired_adb_serial") != adb_serial:
+        state["paired_adb_serial"] = adb_serial
+        changed = True
+    if given_name and state.get("paired_device_name") != given_name:
+        state["paired_device_name"] = given_name
+        changed = True
+    if changed:
+        _atomic_write_json(state_path, state)
+
+
+def _decode_dns_name(buf: bytes, offset: int) -> tuple[str, int]:
+    labels: list[str] = []
+    pos = offset
+    next_pos: int | None = None
+    hops = 0
+    n = len(buf)
+    while pos < n and hops < 20:
+        length = buf[pos]
+        if length == 0:
+            pos += 1
+            if next_pos is None:
+                next_pos = pos
+            break
+        if (length & 0xC0) == 0xC0:
+            if pos + 1 >= n:
+                return "", n
+            ptr = ((length & 0x3F) << 8) | buf[pos + 1]
+            if next_pos is None:
+                next_pos = pos + 2
+            pos = ptr
+            hops += 1
+            continue
+        pos += 1
+        if pos + length > n:
+            return "", n
+        labels.append(buf[pos : pos + length].decode("utf-8", errors="replace"))
+        pos += length
+    return ".".join(labels), (next_pos if next_pos is not None else pos)
+
+
+def _parse_mdns_adb_packet(src_ip: str, buf: bytes) -> list[dict[str, Any]]:
+    """解析 RFC 6762 mDNS 响应包中的 `_adb-tls-connect._tcp.local` SRV / TXT / A 记录。"""
+    if len(buf) < 12:
+        return []
+    _txid, _flags, qdcount, ancount, nscount, arcount = struct.unpack("!HHHHHH", buf[:12])
+    pos = 12
+    n = len(buf)
+    for _ in range(qdcount):
+        if pos >= n:
+            return []
+        _qname, pos = _decode_dns_name(buf, pos)
+        pos += 4
+
+    srv_records: list[dict[str, Any]] = []
+    txt_by_inst: dict[str, dict[str, str]] = {}
+    a_by_host: dict[str, str] = {}
+
+    total_rr = ancount + nscount + arcount
+    for _ in range(total_rr):
+        if pos + 10 > n:
+            break
+        rr_name, pos = _decode_dns_name(buf, pos)
+        if pos + 10 > n:
+            break
+        rtype, _rclass, _ttl, rdlen = struct.unpack("!HHIH", buf[pos : pos + 10])
+        pos += 10
+        if pos + rdlen > n:
+            break
+        rdata = buf[pos : pos + rdlen]
+        rdata_start = pos
+        pos += rdlen
+        low_name = rr_name.lower()
+
+        if rtype == 33 and "_adb-tls-connect._tcp" in low_name and rdlen >= 6:
+            _prio, _weight, port = struct.unpack("!HHH", rdata[:6])
+            target_host, _ = _decode_dns_name(buf, rdata_start + 6)
+            if 0 < port <= 65535:
+                srv_records.append({"instance": rr_name, "port": port, "target": target_host})
+        elif rtype == 16 and "_adb-tls-connect._tcp" in low_name:
+            kv: dict[str, str] = {}
+            tpos = 0
+            while tpos < len(rdata):
+                tlen = rdata[tpos]
+                tpos += 1
+                if tpos + tlen > len(rdata):
+                    break
+                entry = rdata[tpos : tpos + tlen].decode("utf-8", errors="replace")
+                tpos += tlen
+                if "=" in entry:
+                    k, v = entry.split("=", 1)
+                    kv[k.strip()] = v.strip()
+            txt_by_inst[low_name] = kv
+        elif rtype == 1 and rdlen == 4:
+            a_by_host[low_name] = ".".join(str(b) for b in rdata)
+
+    results: list[dict[str, Any]] = []
+    for srv in srv_records:
+        inst = srv["instance"]
+        kv = txt_by_inst.get(inst.lower(), {})
+        ip = a_by_host.get(srv["target"].lower()) or src_ip
+        serial_hint = kv.get("serial", "")
+        if not serial_hint:
+            m_ser = re.match(r"^adb-([0-9A-Za-z]+)-", inst)
+            if m_ser:
+                serial_hint = m_ser.group(1)
+        if ip and ":" not in ip:
+            results.append(
+                {
+                    "ip": ip,
+                    "port": int(srv["port"]),
+                    "endpoint": f"{ip}:{int(srv['port'])}",
+                    "instance": inst,
+                    "serial": serial_hint,
+                    "given_name": kv.get("given_name", ""),
+                    "model": kv.get("name", ""),
+                }
+            )
+    return results
+
+
+def discover_lan_wireless_adb(timeout_ms: int = 1600) -> list[dict[str, Any]]:
+    """跨 WSL2 NAT（借道宿主 PowerShell 组播）或原生 UDP 组播自动发现局域网无线调试端口。"""
+    packets: list[tuple[str, bytes]] = []
+    if WSL_POWERSHELL_BIN.is_file():
+        q_hex = ",".join(f"0x{b:02x}" for b in ADB_MDNS_PTR_QUERY)
+        ps_script = (
+            f"$q = [byte[]]({q_hex});"
+            "$ep = New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Parse('224.0.0.251'), 5353);"
+            "$nics = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | "
+            "Where-Object { $_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -ne 'Loopback' };"
+            "foreach ($nic in $nics) {"
+            "  foreach ($ua in $nic.GetIPProperties().UnicastAddresses) {"
+            "    $ip = $ua.Address.IPAddressToString;"
+            "    if ($ip -match '^(192\\.168\\.|10\\.|172\\.(1[6-9]|2[0-9]|3[0-1])\\.)' -and $nic.Name -notmatch 'WSL|Hyper-V') {"
+            "      try {"
+            "        $u = New-Object System.Net.Sockets.UdpClient;"
+            "        $u.Client.SetSocketOption([System.Net.Sockets.SocketOptionLevel]::Socket, [System.Net.Sockets.SocketOptionName]::ReuseAddress, $true);"
+            "        $u.Client.Bind((New-Object System.Net.IPEndPoint($ua.Address, 5353)));"
+            "        $u.JoinMulticastGroup([System.Net.IPAddress]::Parse('224.0.0.251'), $ua.Address);"
+            f"        $u.Client.ReceiveTimeout = {int(timeout_ms)};"
+            "        [void]$u.Send($q, $q.Length, $ep);"
+            "        $rem = New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Any, 0);"
+            "        while ($true) {"
+            "          $b = $u.Receive([ref]$rem);"
+            "          if ($rem.Address.IPAddressToString -ne $ip) {"
+            "            Write-Output ('FROM=' + $rem.Address.IPAddressToString + ' HEX=' + ([System.BitConverter]::ToString($b) -replace '-',''))"
+            "          }"
+            "        }"
+            "      } catch {} finally { if ($u) { $u.Close() } }"
+            "    }"
+            "  }"
+            "}"
+        )
+        try:
+            proc = subprocess.run(
+                [str(WSL_POWERSHELL_BIN), "-NoProfile", "-Command", ps_script],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=max(4, int(timeout_ms / 1000) * 3 + 3),
+                check=False,
+            )
+            for raw in proc.stdout.splitlines():
+                line = raw.strip()
+                if line.startswith("FROM=") and " HEX=" in line:
+                    ip_part, hex_part = line[5:].split(" HEX=", 1)
+                    try:
+                        packets.append((ip_part.strip(), bytes.fromhex(hex_part.strip())))
+                    except ValueError:
+                        continue
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    if not packets:
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.settimeout(max(0.5, timeout_ms / 1000.0))
+            sock.sendto(ADB_MDNS_PTR_QUERY, (MDNS_GROUP_IP, MDNS_PORT))
+            deadline = time.time() + max(0.5, timeout_ms / 1000.0)
+            while time.time() < deadline:
+                try:
+                    data, addr = sock.recvfrom(4096)
+                    packets.append((addr[0], data))
+                except socket.timeout:
+                    break
+            sock.close()
+        except OSError:
+            pass
+
+    found: list[dict[str, Any]] = []
+    seen_ep: set[str] = set()
+    for src_ip, pkt in packets:
+        for item in _parse_mdns_adb_packet(src_ip, pkt):
+            ep = item["endpoint"]
+            if ep not in seen_ep:
+                seen_ep.add(ep)
+                found.append(item)
+    return found
+
+
+def ensure_wireless_adb_connected(
+    runner: Any,
+    adb_bin: str,
+    *,
+    state_path: Path | None = None,
+    preferred_serial: str = "",
+    auto_discover: bool = True,
+    discover_fn: Callable[[], list[dict[str, Any]]] = discover_lan_wireless_adb,
+) -> tuple[list[str], dict[str, Any]]:
+    """确保无线 ADB 已连接：在线直通 -> 历史缓存端点秒连 -> 跨 WSL2 局域网 mDNS 自动寻址重连。"""
+    devs = runner(adb_bin, "", ["devices", "-l"])
+    attached = _parse_attached_devices(devs.stdout)
+    meta: dict[str, Any] = {"auto_reconnected": False, "method": "already_attached", "discovered": []}
+    if attached:
+        first_ep = attached[0].split()[0]
+        if state_path is not None and ":" in first_ep:
+            record_adb_endpoint_profile(state_path, endpoint=first_ep)
+        return attached, meta
+
+    if not auto_discover:
+        meta["method"] = "disabled"
+        return [], meta
+
+    state = load_sideload_state(state_path) if state_path is not None else {}
+    saved_ep = str(state.get("last_adb_endpoint") or "").strip()
+    saved_serial = preferred_serial or str(state.get("paired_adb_serial") or "").strip()
+
+    # 1. Try cached endpoint first (<1s when TLS port has not rotated)
+    if saved_ep and ":" in saved_ep:
+        runner(adb_bin, "", ["connect", saved_ep], timeout=8)
+        devs = runner(adb_bin, "", ["devices", "-l"])
+        attached = _parse_attached_devices(devs.stdout)
+        if attached:
+            meta["auto_reconnected"] = True
+            meta["method"] = "cached_endpoint"
+            meta["endpoint"] = saved_ep
+            return attached, meta
+
+    # 2. LAN mDNS _adb-tls-connect._tcp.local auto-discovery (handles random port & DHCP IP drift)
+    candidates = discover_fn()
+    meta["discovered"] = candidates
+    if saved_serial:
+        candidates.sort(key=lambda c: 0 if c.get("serial") == saved_serial else 1)
+
+    for cand in candidates:
+        ep = str(cand.get("endpoint") or "").strip()
+        if not ep:
+            continue
+        runner(adb_bin, "", ["connect", ep], timeout=8)
+        devs = runner(adb_bin, "", ["devices", "-l"])
+        attached = _parse_attached_devices(devs.stdout)
+        if attached:
+            meta["auto_reconnected"] = True
+            meta["method"] = "lan_mdns_srv"
+            meta["endpoint"] = ep
+            if state_path is not None:
+                record_adb_endpoint_profile(
+                    state_path,
+                    endpoint=ep,
+                    adb_serial=str(cand.get("serial") or ""),
+                    given_name=str(cand.get("given_name") or ""),
+                )
+            return attached, meta
+
+    meta["method"] = "not_found"
+    return [], meta
 
 
 def record_sideload_attempt(
@@ -385,13 +685,25 @@ def _tap_node(runner: Any, adb_bin: str, serial: str, node: dict[str, Any]) -> N
     runner(adb_bin, serial, ["shell", "input", "tap", str(node["cx"]), str(node["cy"])], timeout=15)
 
 
-def probe_sg7(adb_bin: str, serial: str, watch_keyword: str = DEFAULT_WATCH_KEYWORD) -> dict[str, Any]:
-    """只读 SG-7 探针：核验 ADB 连通性、AstroBox/小米运动健康安装态与手表蓝牙 Bond/ACL 状态。"""
-    devs = _run_adb(adb_bin, "", ["devices", "-l"])
-    attached = _parse_attached_devices(devs.stdout)
+def probe_sg7(
+    adb_bin: str,
+    serial: str,
+    watch_keyword: str = DEFAULT_WATCH_KEYWORD,
+    *,
+    state_path: Path = DEFAULT_STATE_PATH,
+    auto_discover: bool = True,
+) -> dict[str, Any]:
+    """只读 SG-7 探针：核验 ADB 连通性（含自动 mDNS 寻址重连）、AstroBox/小米运动健康安装态与手表蓝牙 Bond/ACL 状态。"""
+    attached, disco = ensure_wireless_adb_connected(
+        _run_adb,
+        adb_bin,
+        state_path=state_path,
+        auto_discover=auto_discover and not bool(serial),
+    )
     report: dict[str, Any] = {
         "adb_bin": adb_bin,
         "attached_devices": attached,
+        "adb_discovery": disco,
         "sg7_method": "uiautomator_astrobox_picker",
         "ready": False,
     }
@@ -435,6 +747,7 @@ def run_sideload(
     wait_install_sec: int = 90,
     reconnect_timeout_sec: int = 15,
     require_watch_idle_sec: int = 0,
+    auto_discover_adb: bool = False,
     dry_run: bool = False,
     adb_runner: Any = None,
     sleep_fn: Callable[[float], None] = time.sleep,
@@ -464,12 +777,20 @@ def run_sideload(
             "allow_disable_mi_health": allow_disable_mi_health,
         }
 
-    # Check device connectivity before mutating any app state
-    devs = runner(adb_bin, "", ["devices", "-l"])
-    attached = _parse_attached_devices(devs.stdout)
+    # Check device connectivity (with optional zero-touch mDNS auto-reconnect) before mutating any app state
+    attached, disco = ensure_wireless_adb_connected(
+        runner,
+        adb_bin,
+        state_path=state_path,
+        auto_discover=auto_discover_adb and not bool(serial),
+    )
+    if disco.get("auto_reconnected"):
+        steps_log.append(f"adb_auto_connected:{disco.get('method')}:{disco.get('endpoint')}")
     if not attached:
-        raise SideloadGateError("No ADB device connected; connect Xiaomi 14 via USB or wireless ADB first.")
+        raise SideloadGateError("No ADB device connected; enable Wireless Debugging on Xiaomi 14 (or connect USB) first.")
     chosen = serial or attached[0].split()[0]
+    if ":" in chosen:
+        record_adb_endpoint_profile(state_path, endpoint=chosen)
 
     mi_disabled = False
     bt_reconnected: bool | None = None
@@ -544,34 +865,45 @@ def run_sideload(
                     break
                 sleep_fn(1.0)
             steps_log.append(f"bt_acl_released:{acl_released}")
+            if acl_released:
+                # Give watch NuttX BT stack 1.5s after ACL teardown before opening AstroBox RFCOMM
+                sleep_fn(1.5)
 
-            # Connect watch ONLY via home screen button (never switch-device drawer!)
-            reconn, nodes = _wait_ui_node(
-                runner,
-                adb_bin,
-                chosen,
-                matcher=lambda ns: _find_ui_node(ns, text_contains="已连接") or _find_ui_node(ns, text_prefix="重新连接"),
-                timeout_sec=6,
-                interval_sec=1.5,
-                sleep_fn=sleep_fn,
-            )
-            if _find_ui_node(nodes, text_contains="已连接") is not None:
-                connected = True
-            else:
+            # Connect watch ONLY via home screen button (never switch-device drawer!); allow 1 gentle UI retry
+            per_try_sec = max(4, connect_timeout_sec // 2)
+            for attempt_idx in range(2):
+                reconn, nodes = _wait_ui_node(
+                    runner,
+                    adb_bin,
+                    chosen,
+                    matcher=lambda ns: _find_ui_node(ns, text_contains="已连接")
+                    or _find_ui_node(ns, text_prefix="重新连接"),
+                    timeout_sec=6,
+                    interval_sec=1.5,
+                    sleep_fn=sleep_fn,
+                )
+                if _find_ui_node(nodes, text_contains="已连接") is not None:
+                    connected = True
+                    break
                 if reconn is None:
+                    if attempt_idx == 0:
+                        sleep_fn(2.0)
+                        continue
                     raise RuntimeError("astrobox_home_reconnect_button_not_found")
                 _tap_node(runner, adb_bin, chosen, reconn)
-                steps_log.append(f"tapped:reconnect({reconn['cx']},{reconn['cy']})")
+                steps_log.append(f"tapped:reconnect#{attempt_idx + 1}({reconn['cx']},{reconn['cy']})")
                 conn_node, nodes = _wait_ui_node(
                     runner,
                     adb_bin,
                     chosen,
                     matcher=lambda ns: _find_ui_node(ns, text_contains="已连接"),
-                    timeout_sec=max(4, connect_timeout_sec),
+                    timeout_sec=per_try_sec,
                     interval_sec=2.0,
                     sleep_fn=sleep_fn,
                 )
-                connected = conn_node is not None
+                if conn_node is not None:
+                    connected = True
+                    break
         if not connected:
             raise RuntimeError("astrobox_watch_connect_timeout")
         steps_log.append("astrobox:watch_connected")
@@ -793,7 +1125,13 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.probe_sg7:
-        res = probe_sg7(args.adb, args.serial, watch_keyword=args.watch_keyword)
+        res = probe_sg7(
+            args.adb,
+            args.serial,
+            watch_keyword=args.watch_keyword,
+            state_path=Path(args.state_path),
+            auto_discover=True,
+        )
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0 if res.get("ready") else 1
 
@@ -813,6 +1151,7 @@ def main() -> int:
             allow_disable_mi_health=args.allow_disable_mi_health,
             wait_install_sec=args.wait_install_sec,
             require_watch_idle_sec=args.require_watch_idle_sec,
+            auto_discover_adb=True,
             dry_run=args.dry_run,
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))
