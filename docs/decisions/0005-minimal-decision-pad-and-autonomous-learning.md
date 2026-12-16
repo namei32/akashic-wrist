@@ -4,7 +4,7 @@
 - 日期：2026-12-12
 - 关联条款：OBJ-001～OBJ-004、LRN-001～LRN-003、NTF-001～NTF-004、VIS-001～VIS-004、INT-001～INT-003、HLT-001～HLT-002、LNK-001～LNK-003、SEC-001～SEC-003、TST-001～TST-003
 - supersedes：部分取代 [0001](0001-dual-layer-watchface-and-quickapp.md)（退役 Lua 表盘，保留单屏快应用与原生通知协同）、部分取代 [0002](0002-unified-character-and-glass-ui.md)（保留 `432×514` 星夜瓷白与统一角色立绘，裁剪 2×2 健康卡与固定双键）、取代 [0003](0003-light-care-and-shortcut-boundaries.md)（以零硬编码通用拍板器取代固定“饿了/提醒”按钮与提醒列表）、部分取代 [0004](0004-network-topology-and-plugin-contracts.md)（保留 `:2237` Tailnet 窄端点与 `mi_health` 公开契约，升级为中立的 `/pad` + `/decide` 协议）
-- superseded by：[0006](0006-cyber-symbiote-four-screen-living-world.md)（拟议部分扩展：拍板绝对优先、原生通知五道闸门、零硬编码工具与锁屏虚拟屏执行不变；空闲陪伴层升级为 4 屏赛博共生体与宿主边缘只读同频网关）
+- superseded by：[0006](0006-cyber-symbiote-four-screen-living-world.md)（拟议部分扩展：拍板绝对优先、原生通知五道闸门、零硬编码工具与锁屏虚拟屏执行不变；空闲陪伴层升级为 3 屏赛博共生体与宿主边缘只读同频网关）
 
 ## 背景
 

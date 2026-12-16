@@ -1,8 +1,8 @@
 # 05 · 硬件实测基线、工具链铁律与验证计划
 
-> **演进说明**：本文保留 REDMI Watch 6 工具链铁律（`aiot-toolkit@1.1.4`、`debug: false`、AstroBox 防掉 Bond 红线）、Tailnet IPv4 `:2237` 与 `SG-2` 小米健康云实测基线；随 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 退役 Lua 表盘并将快应用瘦身为一屏通用拍板器后，现行端到端验收矩阵见 [08 一屏通用拍板器与时间线自学习规格](08-minimal-decision-pad-and-autonomous-learning-spec.md)。
+> **演进说明**：本文保留 REDMI Watch 6 工具链铁律（`aiot-toolkit@1.1.4`、`debug: false`、AstroBox 防掉 Bond 红线）、Tailnet IPv4 `:2237` 与 `SG-2` 小米健康云实测基线；随 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 退役 Lua 表盘及 [0006](../decisions/0006-cyber-symbiote-four-screen-living-world.md) 升级为拍板优先 + 3 屏赛博共生体后，现行端到端验收矩阵见 [08 一屏通用拍板器与时间线自学习规格](08-minimal-decision-pad-and-autonomous-learning-spec.md) 与 [09 赛博共生体规格](09-cyber-symbiote-living-world-spec.md)。
 
-- 对应决策：[0001 双层形态](../decisions/0001-dual-layer-watchface-and-quickapp.md)、[0002 统一角色与视觉规范](../decisions/0002-unified-character-and-glass-ui.md)、[0004 网络与插件契约](../decisions/0004-network-topology-and-plugin-contracts.md)
+- 对应决策：[0001 双层形态](../decisions/0001-dual-layer-watchface-and-quickapp.md)、[0002 统一角色与视觉规范](../decisions/0002-unified-character-and-glass-ui.md)、[0004 网络与插件契约](../decisions/0004-network-topology-and-plugin-contracts.md)、[0005 拍板与自学习](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md)、[0006 3 屏赛博共生体](../decisions/0006-cyber-symbiote-four-screen-living-world.md)
 - 关联条款：WBK-003、TST-001～TST-003
 
 ## 1. 事实状态矩阵（已实测 / 外部线索 / 未知边界）
@@ -29,7 +29,11 @@
 
 ### C. 未知边界（进入 Spike Gates，未实测前禁止凭假设写死）
 
-- 当前 MVP 阶段已规划的 4 个硬件/云端未知边界（`SG-1`、`SG-2`、`SG-3`、`SG-3B`）均已完成真机或固件镜像实证，暂无未关闭的阻塞型未知边界；后续新增传感器或跨端能力时，须先在此节登记未知边界并补齐实测证据。
+- MVP 阶段的 4 个硬件/云端未知边界（`SG-1`、`SG-2`、`SG-3`、`SG-3B`）均已完成真机或固件镜像实证；
+- 随 [0006](../decisions/0006-cyber-symbiote-four-screen-living-world.md) 与 [09 赛博共生体规格](09-cyber-symbiote-living-world-spec.md) 引入体感甩腕与 3 屏实时同频，新增 3 项**待真机实测**门禁（`v0.16.0` 一次性覆盖侧载后回填实测数据）：
+  - **`SG-4`（待真机实测）**：REDMI Watch 6 固件 `3.100.043` 上 `@system.sensor` `subscribeAccelerometer` 的实际单位（`m/s²` vs `g`）、回调频率、甩腕两下峰值范围与 `onHide()` 退订后无残留唤醒（当前已以自适应 EMA 基线 + 45s 自动退订 + 3 连点擦雾兜底）。
+  - **`SG-5`（待真机实测）**：第 1 屏同时运行静态底图 + 环境/音符覆层 + 角色律动 + 最多 3 枚星砂球 + 瞬态烟花的真机帧率与内存表现。
+  - **`SG-6`（待真机实测）**：3 屏 `<swiper>` 切屏流畅度、前台 10 秒轮询 `/world` 及听歌态 5 分钟常亮滚歌词在日常佩戴下的实际续航表现（以及锁屏下后台 `VirtualDisplay` 音频焦点与蓝牙耳机出声表现）。
 
 ## 2. Spike Gates 验证计划与状态
 
@@ -44,6 +48,9 @@
 
 ### `SG-2`：小米健康云体征实测 — **已通过（2026-12-08）**
 - 通过官方扫码通道（`spikes/mi_health_qr_auth.py`）免密落盘 `0600` 只读凭据，运行 `spikes/mi_health_probe.py --hours 48` 完成真云端采样，确认 8.9–11.9 分钟上云延迟、1 分钟步数桶、双 `sid` 须走 `daily_report` 聚合去重与完整睡眠日报告；`mi_health@local` 已热激活并接通 `USER_INFORMATION` 与 `wrist@local /sprite`，[0004](../decisions/0004-network-topology-and-plugin-contracts.md) 已转正为 `accepted`。
+
+### `SG-4` / `SG-5` / `SG-6`：`v0.16.0` 体感、3 屏同频帧率与续航实测 — **待真机一次性侧载后回填**
+- 模拟器 3 屏 5 态与 `92/92` 回归已于 2026-12-15 通过（见 [09 规格 · 落地验收证据](09-cyber-symbiote-living-world-spec.md#10-v0160-落地验收证据与真机转正门禁)）；真机体感单位/阈值、切屏帧率、滚歌词续航及锁屏后台 `VirtualDisplay` 音频焦点表现待 `v0.16.0` 覆装佩戴实测后在此回填结论。
 
 ## 3. MVP 端到端验收清单（TST-001）
 
