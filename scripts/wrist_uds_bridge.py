@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 import signal
 import sys
+import urllib.parse
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -30,6 +31,7 @@ from wrist_brief_service import (  # noqa: E402
     synthesize_brief_mp3,
     verify_bearer_token,
 )
+from wrist_diag_service import read_recent_telemetry, record_telemetry  # noqa: E402
 from wrist_mind_engine import build_mind_payload, record_qa_answer  # noqa: E402
 from wrist_world_engine import (  # noqa: E402
     award_review_stardust,
@@ -54,6 +56,7 @@ LOCAL_BRIEF_PATHS = frozenset(
         "/world/wake",
         "/mind",
         "/qa/answer",
+        "/debug/telemetry",
     }
 )
 MAX_HEADER_BYTES = 16384
@@ -105,6 +108,7 @@ async def _handle_local_brief_request(
     *,
     method: str,
     path: str,
+    query: str = "",
     headers: dict[str, str],
     body: bytes,
     token_path: Path,
@@ -295,6 +299,34 @@ async def _handle_local_brief_request(
         reason = "OK" if status == 200 else "Bad Request"
         return _json_response(status, reason, result)
 
+    if path == "/debug/telemetry":
+        telemetry_path = world_state_path.parent / "wrist_telemetry.jsonl"
+        if method == "GET":
+            qs = urllib.parse.parse_qs(query, keep_blank_values=False)
+            try:
+                limit = int((qs.get("limit") or ["30"])[0])
+            except ValueError:
+                limit = 30
+            kind = str((qs.get("kind") or [""])[0])
+            payload = await asyncio.to_thread(read_recent_telemetry, telemetry_path, limit=limit, kind=kind)
+            return _json_response(200, "OK", payload)
+        if method == "POST":
+            try:
+                req_obj = json.loads(body.decode("utf-8")) if body else {}
+            except Exception:
+                return _json_response(400, "Bad Request", {"ok": False, "error": "invalid_json"})
+            if not isinstance(req_obj, dict):
+                return _json_response(400, "Bad Request", {"ok": False, "error": "invalid_payload"})
+            result = await asyncio.to_thread(
+                record_telemetry,
+                telemetry_path,
+                req_obj,
+                client_version=headers.get("x-wrist-version", ""),
+            )
+            status = 200 if result.get("ok") else 400
+            reason = "OK" if status == 200 else "Bad Request"
+            return _json_response(status, reason, result)
+
     return _json_response(405, "Method Not Allowed", {"ok": False, "error": "method_not_allowed"})
 
 
@@ -331,6 +363,7 @@ async def handle_client(
         return
 
     route_path = ""
+    route_query = ""
     method = ""
     headers: dict[str, str] = {}
     if header_end >= 0:
@@ -340,7 +373,10 @@ async def handle_client(
             parts = lines[0].split()
             if len(parts) >= 2:
                 method = parts[0].upper()
-                route_path = parts[1].split("?", 1)[0]
+                if "?" in parts[1]:
+                    route_path, route_query = parts[1].split("?", 1)
+                else:
+                    route_path = parts[1]
         for line in lines[1:]:
             if ":" in line:
                 k, v = line.split(":", 1)
@@ -363,6 +399,7 @@ async def handle_client(
             resp_bytes = await _handle_local_brief_request(
                 method=method,
                 path=route_path,
+                query=route_query,
                 headers=headers,
                 body=bytes(body_buf[:content_len]),
                 token_path=token_path,

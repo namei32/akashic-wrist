@@ -370,7 +370,7 @@ import vibrator from '@system.vibrator'
 import { API_BASE, WRIST_TOKEN } from '../../common/local_secret'
 
 const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-const WRIST_VER = '0.17.0'
+const WRIST_VER = '0.17.1'
 const AWAKE_NORMAL_MS = 120000
 const AWAKE_MUSIC_MS = 300000
 const CACHE_KEY = 'akashic_pad_cache_v1'
@@ -511,6 +511,36 @@ export default {
     shakeFirstPeakMs: 0,
     shakeLastPeakMs: 0,
     shakeCooldownUntilMs: 0,
+    // Hot-tunable server parameters (GET /world tuning) & on-demand diagnostics
+    tunePollMs: 8000,
+    tuneAwakeMusicMs: AWAKE_MUSIC_MS,
+    tuneLyricOffsetMs: 0,
+    tuneAccelAlpha: 0.15,
+    tuneAccelRatio: 0.65,
+    tuneAccelMin: 0.65,
+    tuneAccelPeaks: 2,
+    tuneAccelWindowMs: 1200,
+    tuneAccelDebounceMs: 180,
+    tuneAccelAutoStopMs: 45000,
+    tuneDiagUntilTs: 0,
+    tuneDiagSensor: false,
+    diagSensorDone: false,
+    diagShowMs: 0,
+    diagBattStart: -1,
+    diagSwipes: 0,
+    diagWorldRttMs: -1,
+    diagMindRttMs: -1,
+    diagPadRttMs: -1,
+    diagWorldErrs: 0,
+    lastErrTelemetryMs: 0,
+    sensorDiagStartMs: 0,
+    sensorDiagSamples: 0,
+    sensorDiagMagMin: 999,
+    sensorDiagMagMax: 0,
+    sensorDiagMaxDelta: 0,
+    sensorDiagPeaksHit: 0,
+    sensorDiagTriggered: false,
+    sensorDiagOnly: false,
     batteryPct: 86,
     hourStr: '17',
     minStr: '10',
@@ -632,7 +662,12 @@ export default {
 
   onShow() {
     this.isForeground = true
-    this.bumpScreenAwake(this.activityMode === 'music' ? AWAKE_MUSIC_MS : AWAKE_NORMAL_MS, true)
+    this.diagShowMs = Date.now()
+    this.diagSwipes = 0
+    this.diagBattStart = this.batteryPct
+    this.diagWorldErrs = 0
+    this.diagSensorDone = false
+    this.bumpScreenAwake(this.activityMode === 'music' ? this.tuneAwakeMusicMs : AWAKE_NORMAL_MS, true)
     this.updateClock(false)
     this.readBattery()
     this.updateMotionClasses()
@@ -659,10 +694,24 @@ export default {
 
   onHide() {
     this.isForeground = false
+    this.unsubscribeShakeSensor('hide')
+    if (this.isDiagActive() && this.diagShowMs > 0) {
+      this.postTelemetry('session', {
+        fg_ms: Math.max(0, Date.now() - this.diagShowMs),
+        swipes: this.diagSwipes,
+        batt_start: this.diagBattStart,
+        batt_end: this.batteryPct,
+        world_rtt: this.diagWorldRttMs,
+        mind_rtt: this.diagMindRttMs,
+        pad_rtt: this.diagPadRttMs,
+        world_err: this.diagWorldErrs,
+        fog: this.fogLevel,
+        poll_ms: this.tunePollMs
+      }, true)
+    }
     this.releaseScreenAwake()
     this.stopTimers()
     this.stopLyricTimer()
-    this.unsubscribeShakeSensor()
     this.resetFullScreenFx()
     this.updateMotionClasses()
   },
@@ -689,9 +738,75 @@ export default {
     return h
   },
 
+  isDiagActive() {
+    return this.tuneDiagUntilTs > 0 && Math.floor(Date.now() / 1000) < this.tuneDiagUntilTs
+  },
+
+  postTelemetry(kind, dataObj, forceSend) {
+    if (!API_BASE || !WRIST_TOKEN) return
+    if (!forceSend && kind !== 'error' && !this.isDiagActive()) return
+    const nowMs = Date.now()
+    if (kind === 'error') {
+      if (nowMs - this.lastErrTelemetryMs < 60000) return
+      this.lastErrTelemetryMs = nowMs
+    }
+    try {
+      fetch.fetch({
+        url: API_BASE + '/debug/telemetry',
+        method: 'POST',
+        header: this.makeHeaders(true),
+        data: JSON.stringify({
+          kind: String(kind || 'perf'),
+          page_idx: this.pageIdx,
+          mode: this.activityMode,
+          battery_pct: this.batteryPct,
+          data: dataObj && typeof dataObj === 'object' ? dataObj : {}
+        }),
+        responseType: 'text',
+        success: () => {},
+        fail: () => {}
+      })
+    } catch (e) {}
+  },
+
+  applyTuningData(t) {
+    const cfg = t && typeof t === 'object' ? t : {}
+    const prevPoll = this.tunePollMs
+    const prevLyrOff = this.tuneLyricOffsetMs
+    const numIn = (v, def, lo, hi) => {
+      const n = Number(v)
+      return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def
+    }
+    this.tunePollMs = Math.round(numIn(cfg.poll_ms, 8000, 4000, 30000))
+    this.tuneAwakeMusicMs = Math.round(numIn(cfg.awake_music_ms, AWAKE_MUSIC_MS, 60000, 600000))
+    this.tuneLyricOffsetMs = Math.round(numIn(cfg.lyric_offset_ms, 0, -15000, 15000))
+    this.tuneAccelAlpha = numIn(cfg.accel_alpha, 0.15, 0.05, 0.45)
+    this.tuneAccelRatio = numIn(cfg.accel_ratio, 0.65, 0.25, 2.0)
+    this.tuneAccelMin = numIn(cfg.accel_min, 0.65, 0.2, 8.0)
+    this.tuneAccelPeaks = Math.round(numIn(cfg.accel_peaks, 2, 1, 4))
+    this.tuneAccelWindowMs = Math.round(numIn(cfg.accel_window_ms, 1200, 400, 3000))
+    this.tuneAccelDebounceMs = Math.round(numIn(cfg.accel_debounce_ms, 180, 80, 600))
+    this.tuneAccelAutoStopMs = Math.round(numIn(cfg.accel_auto_stop_ms, 45000, 10000, 90000))
+    this.tuneDiagUntilTs = cfg.diag_until_ts ? Math.max(0, Math.floor(Number(cfg.diag_until_ts) || 0)) : 0
+    this.tuneDiagSensor = cfg.diag_sensor === true
+
+    if (this.tunePollMs !== prevPoll && this.isForeground && this.worldTimer) {
+      clearInterval(this.worldTimer)
+      this.worldTimer = setInterval(() => {
+        if (this.isForeground && this.pageIdx === 0 && !this.hasProposal) {
+          this.fetchWorld(false)
+        }
+      }, this.tunePollMs)
+    }
+    if (this.tuneLyricOffsetMs !== prevLyrOff) {
+      this.lyricLastIdx = -2
+      this.syncLyricCursor()
+    }
+  },
+
   bumpScreenAwake(durationMs, forceCall) {
     if (!this.isForeground) return
-    const fallbackMs = this.activityMode === 'music' ? AWAKE_MUSIC_MS : AWAKE_NORMAL_MS
+    const fallbackMs = this.activityMode === 'music' ? this.tuneAwakeMusicMs : AWAKE_NORMAL_MS
     const ms = typeof durationMs === 'number' && durationMs > 0 ? durationMs : fallbackMs
     if (forceCall || !this.screenAwakeOn) {
       this.screenAwakeOn = true
@@ -779,7 +894,7 @@ export default {
   syncLyricCursor() {
     const lines = this.lyricLines
     if (!Array.isArray(lines) || lines.length === 0) return
-    const elapsed = Math.max(0, this.lyricBaseElapsedMs + (Date.now() - this.lyricAnchorMs) + this.lyricOffsetMs)
+    const elapsed = Math.max(0, this.lyricBaseElapsedMs + (Date.now() - this.lyricAnchorMs) + this.tuneLyricOffsetMs + this.lyricOffsetMs)
     let activeIdx = -1
     for (let i = 0; i < lines.length; i++) {
       const item = lines[i]
@@ -807,7 +922,7 @@ export default {
   },
 
   onNudgeLyric() {
-    this.bumpScreenAwake(AWAKE_MUSIC_MS, false)
+    this.bumpScreenAwake(this.tuneAwakeMusicMs, false)
     this.buzz()
     this.lyricOffsetMs = this.lyricOffsetMs + 2500
     this.lyricLastIdx = -2
@@ -818,12 +933,12 @@ export default {
     this.stopTimers()
     // 每 15s 核对分钟变化与超时，彻底移除每秒全量重绘与动画重置
     this.clockTimer = setInterval(() => this.updateClock(false), 15000)
-    // 仅在第 1 屏前台每 8s 同频真实音乐/生活状态（无变化时跳过 DOM 与闪存写）
+    // 仅在第 1 屏前台按热参数 poll_ms 同频真实音乐/生活状态（无变化时跳过 DOM 与闪存写）
     this.worldTimer = setInterval(() => {
       if (this.isForeground && this.pageIdx === 0 && !this.hasProposal) {
         this.fetchWorld(false)
       }
-    }, 8000)
+    }, this.tunePollMs || 8000)
     this.syncTimer = setInterval(() => {
       if (!this.isForeground) return
       this.fetchPad(false)
@@ -856,6 +971,7 @@ export default {
 
   onPageChange(e) {
     const idx = e && typeof e.index === 'number' ? e.index : 0
+    if (idx !== this.pageIdx) this.diagSwipes += 1
     this.pageIdx = idx
     this.bumpScreenAwake()
     this.updateMotionClasses()
@@ -872,72 +988,103 @@ export default {
   // SG-4: Adaptive EMA Accelerometer Wrist-Shake Wake (Zero Off-Screen Drain)
   // ==========================================================
   syncSensorSubscription() {
-    const need = this.isForeground && this.pageIdx === 0 && !this.hasProposal && this.confirmSlot === null && this.fogLevel > 0
-    if (need) {
-      this.subscribeShakeSensor()
+    const baseOk = this.isForeground && this.pageIdx === 0 && !this.hasProposal && this.confirmSlot === null
+    const fogNeed = baseOk && this.fogLevel > 0
+    const diagNeed = baseOk && !fogNeed && this.isDiagActive() && this.tuneDiagSensor && !this.diagSensorDone
+    if (fogNeed) {
+      if (this.sensorSubscribed && this.sensorDiagOnly) {
+        this.unsubscribeShakeSensor('switch_to_fog')
+      }
+      this.subscribeShakeSensor(false)
+    } else if (diagNeed) {
+      this.subscribeShakeSensor(true)
     } else {
-      this.unsubscribeShakeSensor()
+      this.unsubscribeShakeSensor('inactive')
     }
   },
 
-  subscribeShakeSensor() {
+  subscribeShakeSensor(isDiagOnly) {
     if (this.sensorSubscribed) return
     this.sensorBaseline = 0
     this.shakePeakCount = 0
     this.shakeFirstPeakMs = 0
     this.shakeLastPeakMs = 0
+    this.sensorDiagOnly = isDiagOnly === true
+    this.sensorDiagStartMs = Date.now()
+    this.sensorDiagSamples = 0
+    this.sensorDiagMagMin = 999
+    this.sensorDiagMagMax = 0
+    this.sensorDiagMaxDelta = 0
+    this.sensorDiagPeaksHit = 0
+    this.sensorDiagTriggered = false
+    if (this.sensorDiagOnly) this.diagSensorDone = true
+    const stopMs = this.sensorDiagOnly ? 15000 : (this.tuneAccelAutoStopMs || 45000)
     try {
       sensor.subscribeAccelerometer({
         interval: 'ui',
         callback: (ret) => {
-          if (!ret || this.fogLevel <= 0 || !this.isForeground) return
+          if (!ret || !this.isForeground) return
+          if (!this.sensorDiagOnly && this.fogLevel <= 0) return
           const x = Number(ret.x || 0)
           const y = Number(ret.y || 0)
           const z = Number(ret.z || 0)
           const mag = Math.sqrt(x * x + y * y + z * z)
+          this.sensorDiagSamples += 1
+          if (mag < this.sensorDiagMagMin) this.sensorDiagMagMin = mag
+          if (mag > this.sensorDiagMagMax) this.sensorDiagMagMax = mag
           if (this.sensorBaseline === 0) {
             this.sensorBaseline = mag
             console.log('[wrist-sensor] baseline:', mag.toFixed(3))
             return
           }
+          const alpha = this.tuneAccelAlpha || 0.15
           const delta = Math.abs(mag - this.sensorBaseline)
-          this.sensorBaseline = this.sensorBaseline * 0.85 + mag * 0.15
-          const threshold = Math.max(this.sensorBaseline * 0.65, 0.65)
+          if (delta > this.sensorDiagMaxDelta) this.sensorDiagMaxDelta = delta
+          this.sensorBaseline = this.sensorBaseline * (1 - alpha) + mag * alpha
+          const threshold = Math.max(this.sensorBaseline * (this.tuneAccelRatio || 0.65), this.tuneAccelMin || 0.65)
           const now = Date.now()
           if (now < this.shakeCooldownUntilMs) return
           if (delta >= threshold) {
-            if (this.shakeLastPeakMs > 0 && now - this.shakeLastPeakMs < 180) return
-            if (this.shakePeakCount === 0 || now - this.shakeFirstPeakMs > 1200) {
+            if (this.shakeLastPeakMs > 0 && now - this.shakeLastPeakMs < (this.tuneAccelDebounceMs || 180)) return
+            this.sensorDiagPeaksHit += 1
+            if (this.shakePeakCount === 0 || now - this.shakeFirstPeakMs > (this.tuneAccelWindowMs || 1200)) {
               this.shakePeakCount = 1
               this.shakeFirstPeakMs = now
             } else {
               this.shakePeakCount += 1
             }
             this.shakeLastPeakMs = now
-            if (this.shakePeakCount >= 2) {
+            if (this.shakePeakCount >= (this.tuneAccelPeaks || 2)) {
               this.shakePeakCount = 0
               this.shakeCooldownUntilMs = now + 3500
-              this.triggerMotionWake('shake')
+              this.sensorDiagTriggered = true
+              if (this.sensorDiagOnly) {
+                this.unsubscribeShakeSensor('diag_shake_detected')
+              } else {
+                this.triggerMotionWake('shake')
+              }
             }
           }
         },
         fail: (msg, code) => {
           console.log('[wrist-sensor] unavailable:', code, msg)
           this.sensorSubscribed = false
+          this.postTelemetry('error', { where: 'sensor', code: Number(code || 0), msg: String(msg || '') }, false)
         }
       })
       this.sensorSubscribed = true
       if (this.sensorAutoStopTimer) clearTimeout(this.sensorAutoStopTimer)
-      // Hard 45s idle auto-unsubscribe guard for battery safety
+      // Hard auto-unsubscribe guard (15s for diag probe, configurable up to 90s for fog)
       this.sensorAutoStopTimer = setTimeout(() => {
-        this.unsubscribeShakeSensor()
-      }, 45000)
+        this.unsubscribeShakeSensor('auto_stop')
+      }, stopMs)
     } catch (e) {
       this.sensorSubscribed = false
+      this.postTelemetry('error', { where: 'sensor_catch', msg: String(e && e.message ? e.message : e) }, false)
     }
   },
 
-  unsubscribeShakeSensor() {
+  unsubscribeShakeSensor(reason) {
     if (this.sensorAutoStopTimer) {
       clearTimeout(this.sensorAutoStopTimer)
       this.sensorAutoStopTimer = null
@@ -947,6 +1094,26 @@ export default {
     try {
       sensor.unsubscribeAccelerometer()
     } catch (e) {}
+    if (this.isDiagActive() && this.sensorDiagSamples > 0) {
+      const durMs = Math.max(1, Date.now() - this.sensorDiagStartMs)
+      const hz = Math.round((this.sensorDiagSamples * 10000) / durMs) / 10
+      this.postTelemetry('sensor', {
+        samples: this.sensorDiagSamples,
+        dur_ms: durMs,
+        hz: hz,
+        baseline: Math.round(this.sensorBaseline * 1000) / 1000,
+        mag_min: Math.round(this.sensorDiagMagMin * 1000) / 1000,
+        mag_max: Math.round(this.sensorDiagMagMax * 1000) / 1000,
+        max_delta: Math.round(this.sensorDiagMaxDelta * 1000) / 1000,
+        peaks_hit: this.sensorDiagPeaksHit,
+        triggered: this.sensorDiagTriggered,
+        diag_only: this.sensorDiagOnly,
+        fog: this.fogLevel,
+        reason: String(reason || 'stop')
+      }, true)
+    }
+    this.sensorDiagSamples = 0
+    this.sensorDiagOnly = false
   },
 
   triggerMotionWake(method) {
@@ -1447,9 +1614,10 @@ export default {
     this.badge1 = bs[1] ? String(bs[1]) : ''
     this.badge2 = bs[2] ? String(bs[2]) : ''
 
+    this.applyTuningData(data.tuning)
     this.applyLyricsData(this.activityMode === 'music' ? data.lyrics : null)
     if (this.activityMode === 'music' && this.isForeground) {
-      this.bumpScreenAwake(AWAKE_MUSIC_MS, false)
+      this.bumpScreenAwake(this.tuneAwakeMusicMs, false)
     }
 
     this.refreshVisuals()
@@ -1618,6 +1786,7 @@ export default {
   fetchPad(showSyncHint) {
     if (this.syncing || !API_BASE || !WRIST_TOKEN) return
     this.syncing = true
+    const t0 = Date.now()
     try {
       fetch.fetch({
         url: API_BASE + '/pad',
@@ -1627,6 +1796,7 @@ export default {
         success: (res) => {
           this.syncing = false
           if (res && res.code === 200 && res.data) {
+            this.diagPadRttMs = Date.now() - t0
             try {
               const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
               const sig = this.canonicalPayloadKey(parsed)
@@ -1635,8 +1805,12 @@ export default {
                 this.applyPadData(parsed)
                 this.saveCachedPad(parsed)
               }
-              if (showSyncHint) this.showToast('v0.16 已同步~')
-            } catch (e) {}
+              if (showSyncHint) this.showToast('v' + WRIST_VER + ' 已同步~')
+            } catch (e) {
+              this.postTelemetry('error', { where: 'pad_parse', msg: String(e && e.message ? e.message : e) }, false)
+            }
+          } else if (res && res.code && res.code >= 400) {
+            this.postTelemetry('error', { where: 'pad_http', code: Number(res.code) }, false)
           }
         },
         fail: () => { this.syncing = false }
@@ -1647,6 +1821,7 @@ export default {
   fetchWorld(showHint) {
     if (this.worldSyncing || !API_BASE || !WRIST_TOKEN) return
     this.worldSyncing = true
+    const t0 = Date.now()
     try {
       fetch.fetch({
         url: API_BASE + '/world',
@@ -1656,6 +1831,7 @@ export default {
         success: (res) => {
           this.worldSyncing = false
           if (res && res.code === 200 && res.data) {
+            this.diagWorldRttMs = Date.now() - t0
             try {
               const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
               const sig = this.canonicalPayloadKey(parsed)
@@ -1668,11 +1844,18 @@ export default {
                 this.refreshVisuals()
               }
               if (showHint) this.showSubFeedback('星海世界与手账已同步~')
-            } catch (e) {}
+            } catch (e) {
+              this.diagWorldErrs += 1
+              this.postTelemetry('error', { where: 'world_parse', msg: String(e && e.message ? e.message : e) }, false)
+            }
+          } else if (res && res.code && res.code >= 400) {
+            this.diagWorldErrs += 1
+            this.postTelemetry('error', { where: 'world_http', code: Number(res.code) }, false)
           }
         },
         fail: () => {
           this.worldSyncing = false
+          this.diagWorldErrs += 1
           if (showHint) this.showSubFeedback('离线中，正在使用缓存数据')
         }
       })
@@ -1682,6 +1865,7 @@ export default {
   fetchMind(showHint) {
     if (this.mindSyncing || !API_BASE || !WRIST_TOKEN) return
     this.mindSyncing = true
+    const t0 = Date.now()
     try {
       fetch.fetch({
         url: API_BASE + '/mind',
@@ -1691,6 +1875,7 @@ export default {
         success: (res) => {
           this.mindSyncing = false
           if (res && res.code === 200 && res.data) {
+            this.diagMindRttMs = Date.now() - t0
             try {
               const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
               this.lastMindFetchMs = Date.now()
@@ -1701,7 +1886,11 @@ export default {
                 this.saveCachedMind(parsed)
               }
               if (showHint) this.showSubFeedback('小好奇与成长记忆已同步~')
-            } catch (e) {}
+            } catch (e) {
+              this.postTelemetry('error', { where: 'mind_parse', msg: String(e && e.message ? e.message : e) }, false)
+            }
+          } else if (res && res.code && res.code >= 400) {
+            this.postTelemetry('error', { where: 'mind_http', code: Number(res.code) }, false)
           }
         },
         fail: () => {
