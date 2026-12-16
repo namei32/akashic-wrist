@@ -13,34 +13,14 @@
            第 1 屏：实时生活同频活世界 & 拍板绝对优先主屏
            ====================================================== -->
       <div class="page-slide">
-        <!-- L0: 静态星海/天气底图 -->
+        <!-- L0: 静态星海/天气底图（已预烘焙四角微星，常态仅底图+角色 2 层零多余叠加） -->
         <image class="full-layer" src="{{bgSrc}}" onclick="onTapStage"></image>
 
-        <!-- L1: 静态环境/音乐叠层（零全屏位图位移动画，释放 Vela 2D 合成带宽） -->
+        <!-- L1: 仅在听歌/雨雪/暖阳等特殊天气下挂载 1:1 静态环境叠层，常态 0 节点 -->
         <image
           class="full-layer"
-          if="{{!hasProposal && pageIdx === 0}}"
+          if="{{!hasProposal && pageIdx === 0 && worldFxSrc !== ''}}"
           src="{{worldFxSrc}}"
-          onclick="onTapStage"
-        ></image>
-
-        <!-- L5-A: 全屏柔光微闪（仅瞬态互动时显示，1240ms 自动复位） -->
-        <div
-          class="{{tapFlashClass}}"
-          show="{{fxVisible}}"
-          style="background-color: {{tapTintColor}};"
-          onclick="onTapStage"
-        ></div>
-        <image
-          class="{{tapWaveClass}}"
-          show="{{fxVisible}}"
-          src="{{tapFxSrc}}"
-          onclick="onTapStage"
-        ></image>
-        <image
-          class="{{tapRiseClass}}"
-          show="{{fxVisible}}"
-          src="{{tapRiseSrc}}"
           onclick="onTapStage"
         ></image>
 
@@ -79,7 +59,7 @@
           </div>
         </div>
 
-        <!-- L2: 啾啾角色主体立绘（含戴耳机摇摆、犯困、开心等全态） -->
+        <!-- L2: 啾啾角色主体立绘（1:1 256x256；默认静止释放 LVGL 帧率，互动瞬时弹跳/听歌轻摇） -->
         <image
           class="{{heroClass}}"
           if="{{!hasProposal}}"
@@ -87,7 +67,15 @@
           onclick="onPokeHero"
         ></image>
 
-        <!-- L4: 久坐起雾玻璃覆层（严守 HLT-001：仅 fresh 且久坐才起雾） -->
+        <!-- L2-B: 局部 256x256 1:1 互动星光/爱心/烟花（仅互动瞬间 if 挂载，760ms 自动卸载，像素填充降 10x） -->
+        <image
+          class="{{tapBurstClass}}"
+          if="{{fxVisible}}"
+          src="{{tapFxSrc}}"
+          onclick="onTapStage"
+        ></image>
+
+        <!-- L4: 1:1 432x514 久坐起雾边框（严守 HLT-001，零 2x 软件缩放，中心透明不遮脸） -->
         <image
           class="full-layer"
           if="{{!hasProposal && confirmSlot === null && fogLevel > 0}}"
@@ -153,13 +141,13 @@
           <text class="{{slotCount > 0 ? 'voice-txt-slots' : 'voice-txt-free'}}">{{activeVoice}}</text>
         </div>
 
-        <div class="slots-bar-single" show="{{!hasProposal && slotCount === 1}}">
+        <div class="slots-bar-single" if="{{!hasProposal && slotCount === 1}}">
           <div class="slot-single-btn" onclick="onTapSlot0">
             <text class="slot-btn-txt">{{slot0Label}}</text>
           </div>
         </div>
 
-        <div class="slots-bar-dual" show="{{!hasProposal && slotCount === 2}}">
+        <div class="slots-bar-dual" if="{{!hasProposal && slotCount === 2}}">
           <div class="slot-dual-btn" onclick="onTapSlot0">
             <text class="slot-btn-txt">{{slot0Label}}</text>
           </div>
@@ -188,7 +176,6 @@
         <!-- 态 3：防误触确认层 -->
         <div class="confirm-veil" if="{{confirmSlot !== null}}" onclick="onCancelConfirm">
           <image class="full-layer" src="/common/img/bg_star_blush.png" onclick="onNoop"></image>
-          <image class="fx-ambient" src="/common/img/fx_ambient_stars.png" onclick="onNoop"></image>
           <image class="confirm-hero" src="/common/img/hero_care.png" onclick="onNoop"></image>
           <div class="confirm-voice" onclick="onNoop">
             <text class="confirm-q">要我帮你「{{confirmSlot.label}}」吗？</text>
@@ -207,11 +194,9 @@
       </div>
 
       <!-- ======================================================
-           第 2 屏：啾啾想懂你（零打字 Yes / 不清楚 / No 生活好奇问答）
+           第 2 屏：啾啾想懂你（零大图实色暮光快路径，横滑 60fps 零 Alpha 叠绘）
            ====================================================== -->
       <div class="page-slide slide-qa">
-        <image class="full-layer" src="/common/img/bg_sub_nebula.png"></image>
-
         <div class="sub-header">
           <text class="sub-title">啾啾想懂你</text>
           <div class="fresh-pill" onclick="onRefreshAll">
@@ -276,11 +261,9 @@
       </div>
 
       <!-- ======================================================
-           第 3 屏：她眼中的你（暮光星云底图，认知成长记忆馆）
+           第 3 屏：她眼中的你（零大图实色暮光快路径，横滑 60fps 零 Alpha 叠绘）
            ====================================================== -->
       <div class="page-slide slide-memory">
-        <image class="full-layer" src="/common/img/bg_sub_nebula.png"></image>
-
         <div class="sub-header">
           <text class="sub-title">她眼中的你</text>
           <div class="fresh-pill" onclick="onRefreshAll">
@@ -370,7 +353,7 @@ import vibrator from '@system.vibrator'
 import { API_BASE, WRIST_TOKEN } from '../../common/local_secret'
 
 const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-const WRIST_VER = '0.17.1'
+const WRIST_VER = '0.18.0'
 const AWAKE_NORMAL_MS = 120000
 const AWAKE_MUSIC_MS = 300000
 const CACHE_KEY = 'akashic_pad_cache_v1'
@@ -384,12 +367,9 @@ const ASSETS = {
   bg_blush: '/common/img/bg_star_blush.png',
   bg_night: '/common/img/bg_star_night.png',
   bg_prop: '/common/img/bg_star_prop.png',
-  fx_star: '/common/img/fx_tap_wave.png',
-  fx_warm: '/common/img/fx_tap_warm.png',
-  fx_firework: '/common/img/fx_firework.png',
-  rise_star: '/common/img/fx_rise_star.png',
-  rise_warm: '/common/img/fx_rise_warm.png',
-  wx_stars: '/common/img/fx_ambient_stars.png',
+  fx_star: '/common/img/fx_burst_star.png',
+  fx_warm: '/common/img/fx_burst_warm.png',
+  fx_firework: '/common/img/fx_burst_firework.png',
   wx_snow: '/common/img/fx_weather_snow.png',
   wx_rain: '/common/img/fx_weather_rain.png',
   wx_sun: '/common/img/fx_weather_sun.png',
@@ -431,17 +411,17 @@ const ORB_IMG_MAP = {
 }
 
 const MOOD_META = {
-  calm:   { sprite: 'calm',   bg: 'bg_idle',  fx: 'fx_star', rise: 'rise_star', tint: 'rgba(156, 132, 255, 0.14)', label: '星海发呆', dot: '#c4b5fd', motion: 'soft' },
-  happy:  { sprite: 'happy',  bg: 'bg_warm',  fx: 'fx_star', rise: 'rise_star', tint: 'rgba(246, 200, 122, 0.16)', label: '心情超好', dot: '#fde68a', motion: 'happy' },
-  care:   { sprite: 'care',   bg: 'bg_blush', fx: 'fx_warm', rise: 'rise_warm', tint: 'rgba(255, 138, 198, 0.18)', label: '暖洋洋',   dot: '#f9a8d4', motion: 'soft' },
-  shy:    { sprite: 'shy',    bg: 'bg_blush', fx: 'fx_warm', rise: 'rise_warm', tint: 'rgba(255, 152, 212, 0.19)', label: '有点害羞', dot: '#fbcfe8', motion: 'shy' },
-  pout:   { sprite: 'pout',   bg: 'bg_blush', fx: 'fx_warm', rise: 'rise_warm', tint: 'rgba(255, 128, 178, 0.18)', label: '鼓嘴中',   dot: '#fda4af', motion: 'playful' },
-  sleepy: { sprite: 'sleepy', bg: 'bg_night', fx: 'fx_star', rise: 'rise_star', tint: 'rgba(130, 156, 255, 0.15)', label: '有点困困', dot: '#a5b4fc', motion: 'sleepy' },
-  salute: { sprite: 'salute', bg: 'bg_idle',  fx: 'fx_star', rise: 'rise_star', tint: 'rgba(128, 196, 255, 0.17)', label: '元气满满', dot: '#93c5fd', motion: 'happy' },
-  hungry: { sprite: 'hungry', bg: 'bg_warm',  fx: 'fx_warm', rise: 'rise_warm', tint: 'rgba(255, 186, 122, 0.17)', label: '馋好吃的', dot: '#fdba74', motion: 'playful' },
-  music:  { sprite: 'music',  bg: 'bg_blush', fx: 'fx_star', rise: 'rise_star', tint: 'rgba(196, 150, 255, 0.18)', label: '耳机同频', dot: '#f0abfc', motion: 'sway' },
-  study:  { sprite: 'study',  bg: 'bg_idle',  fx: 'fx_star', rise: 'rise_star', tint: 'rgba(167, 139, 250, 0.17)', label: '专注陪写', dot: '#c084fc', motion: 'soft' },
-  cold:   { sprite: 'cold',   bg: 'bg_night', fx: 'fx_star', rise: 'rise_star', tint: 'rgba(147, 197, 253, 0.16)', label: '雪天怕冷', dot: '#93c5fd', motion: 'shy' }
+  calm:   { sprite: 'calm',   bg: 'bg_idle',  fx: 'fx_star', label: '星海发呆', dot: '#c4b5fd', motion: 'soft' },
+  happy:  { sprite: 'happy',  bg: 'bg_warm',  fx: 'fx_star', label: '心情超好', dot: '#fde68a', motion: 'happy' },
+  care:   { sprite: 'care',   bg: 'bg_blush', fx: 'fx_warm', label: '暖洋洋',   dot: '#f9a8d4', motion: 'soft' },
+  shy:    { sprite: 'shy',    bg: 'bg_blush', fx: 'fx_warm', label: '有点害羞', dot: '#fbcfe8', motion: 'shy' },
+  pout:   { sprite: 'pout',   bg: 'bg_blush', fx: 'fx_warm', label: '鼓嘴中',   dot: '#fda4af', motion: 'playful' },
+  sleepy: { sprite: 'sleepy', bg: 'bg_night', fx: 'fx_star', label: '有点困困', dot: '#a5b4fc', motion: 'sleepy' },
+  salute: { sprite: 'salute', bg: 'bg_idle',  fx: 'fx_star', label: '元气满满', dot: '#93c5fd', motion: 'happy' },
+  hungry: { sprite: 'hungry', bg: 'bg_warm',  fx: 'fx_warm', label: '馋好吃的', dot: '#fdba74', motion: 'playful' },
+  music:  { sprite: 'music',  bg: 'bg_blush', fx: 'fx_star', label: '耳机同频', dot: '#f0abfc', motion: 'sway' },
+  study:  { sprite: 'study',  bg: 'bg_idle',  fx: 'fx_star', label: '专注陪写', dot: '#c084fc', motion: 'soft' },
+  cold:   { sprite: 'cold',   bg: 'bg_night', fx: 'fx_star', label: '雪天怕冷', dot: '#93c5fd', motion: 'shy' }
 }
 
 const AMBIENT_ORDER = ['calm', 'happy', 'care', 'study', 'shy', 'salute', 'hungry', 'cold', 'sleepy', 'pout']
@@ -470,13 +450,19 @@ export default {
     deckToastTimer: null,
     sensorAutoStopTimer: null,
     keepAwakeTimer: null,
+    staggerWorldTimer: null,
     staggerPadTimer: null,
     staggerSubTimer: null,
+    orbSyncTimer: null,
+    savePadTimer: null,
+    saveWorldTimer: null,
+    saveMindTimer: null,
     lyricTimer: null,
     screenAwakeOn: false,
     lastPadJson: '',
     lastWorldJson: '',
     lastMindJson: '',
+    lastWorldFetchMs: 0,
     lastNaturalBucket: -1,
     // Live synced lyrics engine (music mode)
     lyricTrack: '',
@@ -512,16 +498,17 @@ export default {
     shakeLastPeakMs: 0,
     shakeCooldownUntilMs: 0,
     // Hot-tunable server parameters (GET /world tuning) & on-demand diagnostics
-    tunePollMs: 8000,
+    tunePollMs: 15000,
     tuneAwakeMusicMs: AWAKE_MUSIC_MS,
     tuneLyricOffsetMs: 0,
-    tuneAccelAlpha: 0.15,
-    tuneAccelRatio: 0.65,
+    tuneAccelAlpha: 0.06,
+    tuneAccelRatio: 0.45,
     tuneAccelMin: 0.65,
     tuneAccelPeaks: 2,
     tuneAccelWindowMs: 1200,
     tuneAccelDebounceMs: 180,
-    tuneAccelAutoStopMs: 45000,
+    tuneAccelAutoStopMs: 20000,
+    tuneIdleAnim: false,
     tuneDiagUntilTs: 0,
     tuneDiagSensor: false,
     diagSensorDone: false,
@@ -553,16 +540,11 @@ export default {
     bgSrc: ASSETS.bg_idle,
     heroSrc: ASSETS.calm,
     propHeroSrc: ASSETS.care,
-    worldFxSrc: ASSETS.wx_stars,
-    worldFxClass: 'fx-ambient',
+    worldFxSrc: '',
     tapFxSrc: ASSETS.fx_star,
-    tapRiseSrc: ASSETS.rise_star,
-    tapWaveClass: 'fx-burst-idle',
-    tapRiseClass: 'fx-rise-idle',
-    tapFlashClass: 'tap-flash-idle',
-    tapTintColor: 'rgba(156, 132, 255, 0.14)',
-    heroClass: 'hero-free-soft',
-    propHeroClass: 'prop-hero-soft',
+    tapBurstClass: 'fx-burst-free-a',
+    heroClass: 'hero-free-static',
+    propHeroClass: 'prop-hero-static',
     topPillLabel: '星海发呆',
     topPillDotColor: '#c4b5fd',
     exprText: '',
@@ -613,8 +595,8 @@ export default {
     curQaId: '',
     curQaTag: '小好奇',
     curQaToneColor: '#fce7f3',
-    curQaToneBg: 'rgba(244, 114, 182, 0.34)',
-    curQaToneBorder: 'rgba(251, 207, 232, 0.68)',
+    curQaToneBg: '#7d346b',
+    curQaToneBorder: '#f9a8d4',
     curQaAvatarSrc: '/common/img/qa_shy.png',
     curQaProgress: '1 / 1',
     curQaContext: '想一点点更懂你的日常偏好~',
@@ -673,21 +655,24 @@ export default {
     this.updateMotionClasses()
     this.startTimers()
     this.syncLyricTimer()
-    // 错峰拉取避免唤醒瞬间多路并发 BLE 代理堵塞主线程
-    this.fetchWorld(false)
+    // 错峰拉取避免唤醒首帧并发 BLE 代理抢占主线程（让首屏渲染先完成）
+    if (this.staggerWorldTimer) clearTimeout(this.staggerWorldTimer)
+    this.staggerWorldTimer = setTimeout(() => {
+      if (this.isForeground) this.fetchWorld(false)
+    }, 120)
     if (this.staggerPadTimer) clearTimeout(this.staggerPadTimer)
     this.staggerPadTimer = setTimeout(() => {
       if (this.isForeground) this.fetchPad(false)
-    }, 500)
+    }, 850)
     if (this.staggerSubTimer) clearTimeout(this.staggerSubTimer)
     if (this.pageIdx === 1 || this.pageIdx === 2) {
       this.staggerSubTimer = setTimeout(() => {
         if (this.isForeground) this.fetchMind(false)
-      }, 250)
+      }, 400)
     } else if (Date.now() - this.lastMindFetchMs > 45000) {
       this.staggerSubTimer = setTimeout(() => {
         if (this.isForeground) this.fetchMind(false)
-      }, 2200)
+      }, 2400)
     }
     this.syncSensorSubscription()
   },
@@ -727,6 +712,14 @@ export default {
     if (this.fxTimer) clearTimeout(this.fxTimer)
     if (this.toastTimer) clearTimeout(this.toastTimer)
     if (this.deckToastTimer) clearTimeout(this.deckToastTimer)
+    if (this.orbSyncTimer) clearTimeout(this.orbSyncTimer)
+    if (this.savePadTimer) clearTimeout(this.savePadTimer)
+    if (this.saveWorldTimer) clearTimeout(this.saveWorldTimer)
+    if (this.saveMindTimer) clearTimeout(this.saveMindTimer)
+  },
+
+  setIfDiff(key, val) {
+    if (this[key] !== val) this[key] = val
   },
 
   makeHeaders(withJson) {
@@ -773,20 +766,22 @@ export default {
     const cfg = t && typeof t === 'object' ? t : {}
     const prevPoll = this.tunePollMs
     const prevLyrOff = this.tuneLyricOffsetMs
+    const prevIdleAnim = this.tuneIdleAnim
     const numIn = (v, def, lo, hi) => {
       const n = Number(v)
       return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def
     }
-    this.tunePollMs = Math.round(numIn(cfg.poll_ms, 8000, 4000, 30000))
+    this.tunePollMs = Math.round(numIn(cfg.poll_ms, 15000, 4000, 30000))
     this.tuneAwakeMusicMs = Math.round(numIn(cfg.awake_music_ms, AWAKE_MUSIC_MS, 60000, 600000))
     this.tuneLyricOffsetMs = Math.round(numIn(cfg.lyric_offset_ms, 0, -15000, 15000))
-    this.tuneAccelAlpha = numIn(cfg.accel_alpha, 0.15, 0.05, 0.45)
-    this.tuneAccelRatio = numIn(cfg.accel_ratio, 0.65, 0.25, 2.0)
+    this.tuneAccelAlpha = numIn(cfg.accel_alpha, 0.06, 0.05, 0.45)
+    this.tuneAccelRatio = numIn(cfg.accel_ratio, 0.45, 0.25, 2.0)
     this.tuneAccelMin = numIn(cfg.accel_min, 0.65, 0.2, 8.0)
     this.tuneAccelPeaks = Math.round(numIn(cfg.accel_peaks, 2, 1, 4))
     this.tuneAccelWindowMs = Math.round(numIn(cfg.accel_window_ms, 1200, 400, 3000))
     this.tuneAccelDebounceMs = Math.round(numIn(cfg.accel_debounce_ms, 180, 80, 600))
-    this.tuneAccelAutoStopMs = Math.round(numIn(cfg.accel_auto_stop_ms, 45000, 10000, 90000))
+    this.tuneAccelAutoStopMs = Math.round(numIn(cfg.accel_auto_stop_ms, 20000, 10000, 90000))
+    this.tuneIdleAnim = cfg.idle_anim === true
     this.tuneDiagUntilTs = cfg.diag_until_ts ? Math.max(0, Math.floor(Number(cfg.diag_until_ts) || 0)) : 0
     this.tuneDiagSensor = cfg.diag_sensor === true
 
@@ -801,6 +796,9 @@ export default {
     if (this.tuneLyricOffsetMs !== prevLyrOff) {
       this.lyricLastIdx = -2
       this.syncLyricCursor()
+    }
+    if (this.tuneIdleAnim !== prevIdleAnim) {
+      this.updateMotionClasses()
     }
   },
 
@@ -933,12 +931,12 @@ export default {
     this.stopTimers()
     // 每 15s 核对分钟变化与超时，彻底移除每秒全量重绘与动画重置
     this.clockTimer = setInterval(() => this.updateClock(false), 15000)
-    // 仅在第 1 屏前台按热参数 poll_ms 同频真实音乐/生活状态（无变化时跳过 DOM 与闪存写）
+    // 仅在第 1 屏前台按热参数 poll_ms（默认 15s）同频真实音乐/生活状态
     this.worldTimer = setInterval(() => {
       if (this.isForeground && this.pageIdx === 0 && !this.hasProposal) {
         this.fetchWorld(false)
       }
-    }, this.tunePollMs || 8000)
+    }, this.tunePollMs || 15000)
     this.syncTimer = setInterval(() => {
       if (!this.isForeground) return
       this.fetchPad(false)
@@ -959,6 +957,10 @@ export default {
       clearInterval(this.syncTimer)
       this.syncTimer = null
     }
+    if (this.staggerWorldTimer) {
+      clearTimeout(this.staggerWorldTimer)
+      this.staggerWorldTimer = null
+    }
     if (this.staggerPadTimer) {
       clearTimeout(this.staggerPadTimer)
       this.staggerPadTimer = null
@@ -966,6 +968,10 @@ export default {
     if (this.staggerSubTimer) {
       clearTimeout(this.staggerSubTimer)
       this.staggerSubTimer = null
+    }
+    if (this.orbSyncTimer) {
+      clearTimeout(this.orbSyncTimer)
+      this.orbSyncTimer = null
     }
   },
 
@@ -977,9 +983,10 @@ export default {
     this.updateMotionClasses()
     this.syncLyricTimer()
     this.syncSensorSubscription()
-    if (idx === 0) {
+    const nowMs = Date.now()
+    if (idx === 0 && nowMs - this.lastWorldFetchMs > 8000) {
       this.fetchWorld(false)
-    } else if ((idx === 1 || idx === 2) && Date.now() - this.lastMindFetchMs > 15000) {
+    } else if ((idx === 1 || idx === 2) && nowMs - this.lastMindFetchMs > 15000) {
       this.fetchMind(false)
     }
   },
@@ -1018,10 +1025,10 @@ export default {
     this.sensorDiagPeaksHit = 0
     this.sensorDiagTriggered = false
     if (this.sensorDiagOnly) this.diagSensorDone = true
-    const stopMs = this.sensorDiagOnly ? 15000 : (this.tuneAccelAutoStopMs || 45000)
+    const stopMs = this.sensorDiagOnly ? 15000 : (this.tuneAccelAutoStopMs || 20000)
     try {
       sensor.subscribeAccelerometer({
-        interval: 'ui',
+        interval: 'normal',
         callback: (ret) => {
           if (!ret || !this.isForeground) return
           if (!this.sensorDiagOnly && this.fogLevel <= 0) return
@@ -1034,14 +1041,17 @@ export default {
           if (mag > this.sensorDiagMagMax) this.sensorDiagMagMax = mag
           if (this.sensorBaseline === 0) {
             this.sensorBaseline = mag
-            console.log('[wrist-sensor] baseline:', mag.toFixed(3))
             return
           }
-          const alpha = this.tuneAccelAlpha || 0.15
-          const delta = Math.abs(mag - this.sensorBaseline)
+          const prevBase = this.sensorBaseline
+          const delta = Math.abs(mag - prevBase)
           if (delta > this.sensorDiagMaxDelta) this.sensorDiagMaxDelta = delta
-          this.sensorBaseline = this.sensorBaseline * (1 - alpha) + mag * alpha
-          const threshold = Math.max(this.sensorBaseline * (this.tuneAccelRatio || 0.65), this.tuneAccelMin || 0.65)
+          const threshold = Math.max(prevBase * (this.tuneAccelRatio || 0.45), this.tuneAccelMin || 0.65)
+          // 强甩腕峰值期冻结基线 EMA，避免甩腕前半段抬高 baseline 导致后半段自我吞峰
+          if (delta < threshold * 0.7) {
+            const alpha = this.tuneAccelAlpha || 0.06
+            this.sensorBaseline = prevBase * (1 - alpha) + mag * alpha
+          }
           const now = Date.now()
           if (now < this.shakeCooldownUntilMs) return
           if (delta >= threshold) {
@@ -1227,28 +1237,22 @@ export default {
       clearTimeout(this.fxTimer)
       this.fxTimer = null
     }
-    this.fxVisible = false
-    this.tapWaveClass = 'fx-burst-idle'
-    this.tapRiseClass = 'fx-rise-idle'
-    this.tapFlashClass = 'tap-flash-idle'
+    this.setIfDiff('fxVisible', false)
   },
 
   triggerFullScreenFx(mood) {
     this.tapToggle = !this.tapToggle
     if (mood === 'firework') {
-      this.tapFxSrc = ASSETS.fx_firework
-      this.tapRiseSrc = ASSETS.rise_warm
-      this.tapTintColor = 'rgba(253, 224, 71, 0.16)'
+      this.setIfDiff('tapFxSrc', ASSETS.fx_firework)
     } else {
       const meta = MOOD_META[this.normalizeMood(mood, 'calm')]
-      this.tapFxSrc = ASSETS[meta.fx] || ASSETS.fx_star
-      this.tapRiseSrc = ASSETS[meta.rise] || ASSETS.rise_star
-      this.tapTintColor = meta.tint
+      this.setIfDiff('tapFxSrc', ASSETS[meta.fx] || ASSETS.fx_star)
     }
+    const posPrefix = this.hasProposal
+      ? 'fx-burst-prop-'
+      : (this.slotCount > 0 ? 'fx-burst-slots-' : 'fx-burst-free-')
+    this.tapBurstClass = posPrefix + (this.tapToggle ? 'a' : 'b')
     this.fxVisible = true
-    this.tapWaveClass = this.tapToggle ? 'fx-burst-a' : 'fx-burst-b'
-    this.tapRiseClass = this.tapToggle ? 'fx-rise-a' : 'fx-rise-b'
-    this.tapFlashClass = this.tapToggle ? 'tap-flash-a' : 'tap-flash-b'
     this.popActive = true
     this.updateMotionClasses()
 
@@ -1257,12 +1261,12 @@ export default {
       this.popActive = false
       this.updateMotionClasses()
       this.popTimer = null
-    }, 680)
+    }, 520)
 
     if (this.fxTimer) clearTimeout(this.fxTimer)
     this.fxTimer = setTimeout(() => {
       this.resetFullScreenFx()
-    }, 1240)
+    }, 780)
   },
 
   updateMotionClasses() {
@@ -1274,19 +1278,21 @@ export default {
       if (this.popActive) {
         nextHero = prefix + (this.tapToggle ? 'pop-a' : 'pop-b')
         nextProp = this.tapToggle ? 'prop-hero-pop-a' : 'prop-hero-pop-b'
-      } else {
-        const mot = this.activeMood === 'music' ? 'sway' : meta.motion
-        nextHero = prefix + mot
+      } else if (this.activeMood === 'music' && this.fogLevel <= 0) {
+        // 听歌态保留轻柔摇摆，其它常态/起雾态默认静止以 0 占用释放 Vela LVGL 帧率
+        nextHero = prefix + 'sway'
+      } else if (this.tuneIdleAnim && this.fogLevel <= 0) {
+        nextHero = prefix + meta.motion
         nextProp = 'prop-hero-soft'
       }
     }
-    if (this.heroClass !== nextHero) this.heroClass = nextHero
-    if (this.propHeroClass !== nextProp) this.propHeroClass = nextProp
+    this.setIfDiff('heroClass', nextHero)
+    this.setIfDiff('propHeroClass', nextProp)
   },
 
   updateWorldFxLayer() {
     const fx = this.activityFx || 'stars'
-    let nextSrc = ASSETS.wx_stars
+    let nextSrc = ''
     if (fx === 'music_notes') {
       nextSrc = ASSETS.wx_music
     } else if (fx === 'snow') {
@@ -1296,7 +1302,7 @@ export default {
     } else if (fx === 'sun') {
       nextSrc = ASSETS.wx_sun
     }
-    if (this.worldFxSrc !== nextSrc) this.worldFxSrc = nextSrc
+    this.setIfDiff('worldFxSrc', nextSrc)
   },
 
   refreshVisuals() {
@@ -1551,23 +1557,23 @@ export default {
     const o1 = list[1] || null
     const o2 = list[2] || null
 
-    this.orb0Visible = Boolean(o0)
-    this.orb0Img = o0 ? (ORB_IMG_MAP[o0.kind] || ORB_IMG_MAP.craft) : ORB_IMG_MAP.craft
-    this.orb0Label = o0 ? String(o0.label || '星砂') : ''
+    this.setIfDiff('orb0Visible', Boolean(o0))
+    this.setIfDiff('orb0Img', o0 ? (ORB_IMG_MAP[o0.kind] || ORB_IMG_MAP.craft) : ORB_IMG_MAP.craft)
+    this.setIfDiff('orb0Label', o0 ? String(o0.label || '星砂') : '')
 
-    this.orb1Visible = Boolean(o1)
-    this.orb1Img = o1 ? (ORB_IMG_MAP[o1.kind] || ORB_IMG_MAP.rest) : ORB_IMG_MAP.rest
-    this.orb1Label = o1 ? String(o1.label || '星砂') : ''
+    this.setIfDiff('orb1Visible', Boolean(o1))
+    this.setIfDiff('orb1Img', o1 ? (ORB_IMG_MAP[o1.kind] || ORB_IMG_MAP.rest) : ORB_IMG_MAP.rest)
+    this.setIfDiff('orb1Label', o1 ? String(o1.label || '星砂') : '')
 
-    this.orb2Visible = Boolean(o2)
-    this.orb2Img = o2 ? (ORB_IMG_MAP[o2.kind] || ORB_IMG_MAP.vital) : ORB_IMG_MAP.vital
-    this.orb2Label = o2 ? String(o2.label || '星砂') : ''
+    this.setIfDiff('orb2Visible', Boolean(o2))
+    this.setIfDiff('orb2Img', o2 ? (ORB_IMG_MAP[o2.kind] || ORB_IMG_MAP.vital) : ORB_IMG_MAP.vital)
+    this.setIfDiff('orb2Label', o2 ? String(o2.label || '星砂') : '')
   },
 
   updateBondBar() {
     const span = Math.max(1, this.nextLevelStardust - this.levelFloor)
     const pct = Math.max(0, Math.min(1, (this.stardustTotal - this.levelFloor) / span))
-    this.bondBarWidth = Math.max(14, Math.round(pct * 336))
+    this.setIfDiff('bondBarWidth', Math.max(14, Math.round(pct * 336)))
   },
 
   applyWorldData(data) {
@@ -1579,40 +1585,43 @@ export default {
     const grw = data.growth || {}
     const jrn = data.journal || {}
 
-    this.activityMode = String(act.mode || 'ambient_life')
-    this.activityMood = typeof act.mood === 'string' ? act.mood : ''
-    this.activityMotion = String(act.motion || 'soft')
-    this.activityFx = String(act.fx || env.weather_fx || 'stars')
-    this.activityBadge = String(act.badge || '')
-    this.activityWhisper = String(act.whisper || '')
-    this.envBadge = String(env.badge || '')
-    this.worldBgKey = String(env.bg_key || 'bg_idle')
-    this.fogLevel = Number(vit.fog_level || 0)
+    this.setIfDiff('activityMode', String(act.mode || 'ambient_life'))
+    this.setIfDiff('activityMood', typeof act.mood === 'string' ? act.mood : '')
+    this.setIfDiff('activityMotion', String(act.motion || 'soft'))
+    this.setIfDiff('activityFx', String(act.fx || env.weather_fx || 'stars'))
+    this.setIfDiff('activityBadge', String(act.badge || ''))
+    this.setIfDiff('activityWhisper', String(act.whisper || ''))
+    this.setIfDiff('envBadge', String(env.badge || ''))
+    this.setIfDiff('worldBgKey', String(env.bg_key || 'bg_idle'))
+    this.setIfDiff('fogLevel', Number(vit.fog_level || 0))
 
     const rawOrbs = Array.isArray(data.orbs) ? data.orbs : []
     this.worldOrbs = rawOrbs.filter((o) => o && o.id && !this.collectingIds[o.id]).slice(0, 3)
     this.syncOrbSlots()
 
-    this.daysTogether = Number(grw.days_together || 1)
-    this.stardustTotal = Number(grw.stardust_total || 0)
-    this.bondLevel = Number(grw.bond_level || 1)
-    this.bondTitle = String(grw.bond_title || '星尘初遇')
-    this.levelFloor = Number(grw.level_floor || 0)
-    this.nextLevelStardust = Number(grw.next_level_stardust || 100)
+    this.setIfDiff('daysTogether', Number(grw.days_together || 1))
+    this.setIfDiff('stardustTotal', Number(grw.stardust_total || 0))
+    this.setIfDiff('bondLevel', Number(grw.bond_level || 1))
+    this.setIfDiff('bondTitle', String(grw.bond_title || '星尘初遇'))
+    this.setIfDiff('levelFloor', Number(grw.level_floor || 0))
+    this.setIfDiff('nextLevelStardust', Number(grw.next_level_stardust || 100))
     this.updateBondBar()
 
-    this.liveNowLine = this.activityWhisper
-      ? ('此刻：' + this.activityWhisper)
-      : ('此刻：' + (this.envBadge || '星海陪伴中'))
-    this.journalCraftLine = String(jrn.craft_line || '今日暂无笔记/代码记录')
-    this.journalVitalLine = String(jrn.vital_line || '等待体征同步')
-    this.journalWeatherLine = String(jrn.weather_line || '等待天气同步')
-    this.badgesUnlocked = Number(jrn.badges_unlocked || 0)
-    this.badgesTotal = Number(jrn.badges_total || 12)
+    this.setIfDiff(
+      'liveNowLine',
+      this.activityWhisper
+        ? ('此刻：' + this.activityWhisper)
+        : ('此刻：' + (this.envBadge || '星海陪伴中'))
+    )
+    this.setIfDiff('journalCraftLine', String(jrn.craft_line || '今日暂无笔记/代码记录'))
+    this.setIfDiff('journalVitalLine', String(jrn.vital_line || '等待体征同步'))
+    this.setIfDiff('journalWeatherLine', String(jrn.weather_line || '等待天气同步'))
+    this.setIfDiff('badgesUnlocked', Number(jrn.badges_unlocked || 0))
+    this.setIfDiff('badgesTotal', Number(jrn.badges_total || 12))
     const bs = Array.isArray(jrn.badges) ? jrn.badges : []
-    this.badge0 = bs[0] ? String(bs[0]) : ''
-    this.badge1 = bs[1] ? String(bs[1]) : ''
-    this.badge2 = bs[2] ? String(bs[2]) : ''
+    this.setIfDiff('badge0', bs[0] ? String(bs[0]) : '')
+    this.setIfDiff('badge1', bs[1] ? String(bs[1]) : '')
+    this.setIfDiff('badge2', bs[2] ? String(bs[2]) : '')
 
     this.applyTuningData(data.tuning)
     this.applyLyricsData(this.activityMode === 'music' ? data.lyrics : null)
@@ -1626,10 +1635,11 @@ export default {
   },
 
   qaToneStyle(tone) {
-    if (tone === 'food') return { color: '#fef08a', bg: 'rgba(251, 146, 60, 0.34)', border: 'rgba(253, 224, 71, 0.68)' }
-    if (tone === 'rest') return { color: '#e0f2fe', bg: 'rgba(56, 189, 248, 0.32)', border: 'rgba(186, 230, 253, 0.68)' }
-    if (tone === 'ai') return { color: '#faf5ff', bg: 'rgba(192, 132, 252, 0.36)', border: 'rgba(233, 213, 255, 0.70)' }
-    return { color: '#fce7f3', bg: 'rgba(244, 114, 182, 0.34)', border: 'rgba(251, 207, 232, 0.68)' }
+    // 实色高对比宝石胶囊（避免 LVGL 半透明 Alpha 叠绘开销）
+    if (tone === 'food') return { color: '#fef08a', bg: '#7a4626', border: '#facc15' }
+    if (tone === 'rest') return { color: '#e0f2fe', bg: '#275782', border: '#7dd3fc' }
+    if (tone === 'ai') return { color: '#faf5ff', bg: '#5c358f', border: '#d8b4fe' }
+    return { color: '#fce7f3', bg: '#7d346b', border: '#f9a8d4' }
   },
 
   syncCurrentQaCard() {
@@ -1640,39 +1650,39 @@ export default {
       const moodKey = String(c.mood || 'shy')
       const total = Math.max(q.length, this.qaBatchTotal || q.length)
       const curNum = total - q.length + 1
-      this.hasQaCard = true
-      this.qaQueueBadge = '待问 ' + q.length + ' 题'
-      this.curQaId = String(c.id || '')
-      this.curQaTag = String(c.tag || '小好奇')
-      this.curQaToneColor = ts.color
-      this.curQaToneBg = ts.bg
-      this.curQaToneBorder = ts.border
-      this.curQaAvatarSrc = QA_AVATAR_MAP[moodKey] || '/common/img/qa_shy.png'
-      this.curQaProgress = curNum + ' / ' + total
-      this.curQaContext = String(c.context || '想一点点更懂你的日常偏好~')
-      this.curQaQuestion = String(c.question || '')
+      this.setIfDiff('hasQaCard', true)
+      this.setIfDiff('qaQueueBadge', '待问 ' + q.length + ' 题')
+      this.setIfDiff('curQaId', String(c.id || ''))
+      this.setIfDiff('curQaTag', String(c.tag || '小好奇'))
+      this.setIfDiff('curQaToneColor', ts.color)
+      this.setIfDiff('curQaToneBg', ts.bg)
+      this.setIfDiff('curQaToneBorder', ts.border)
+      this.setIfDiff('curQaAvatarSrc', QA_AVATAR_MAP[moodKey] || '/common/img/qa_shy.png')
+      this.setIfDiff('curQaProgress', curNum + ' / ' + total)
+      this.setIfDiff('curQaContext', String(c.context || '想一点点更懂你的日常偏好~'))
+      this.setIfDiff('curQaQuestion', String(c.question || ''))
     } else {
-      this.hasQaCard = false
-      this.qaQueueBadge = '已聊完 · ' + this.qaAnsweredTotal
-      this.curQaId = ''
-      this.curQaQuestion = ''
+      this.setIfDiff('hasQaCard', false)
+      this.setIfDiff('qaQueueBadge', '已聊完 · ' + this.qaAnsweredTotal)
+      this.setIfDiff('curQaId', '')
+      this.setIfDiff('curQaQuestion', '')
     }
   },
 
   syncCurrentMilestone() {
     const list = Array.isArray(this.memMilestones) ? this.memMilestones : []
     if (list.length === 0) {
-      this.hasMilestone = false
+      this.setIfDiff('hasMilestone', false)
       return
     }
     const i = ((this.memMsIdx % list.length) + list.length) % list.length
     this.memMsIdx = i
     const m = list[i]
-    this.hasMilestone = true
-    this.msDate = String(m.date || '')
-    this.msTag = String(m.tag || '成长判例')
-    this.msIdxLabel = (i + 1) + '/' + list.length
-    this.msLesson = String(m.lesson || '')
+    this.setIfDiff('hasMilestone', true)
+    this.setIfDiff('msDate', String(m.date || ''))
+    this.setIfDiff('msTag', String(m.tag || '成长判例'))
+    this.setIfDiff('msIdxLabel', (i + 1) + '/' + list.length)
+    this.setIfDiff('msLesson', String(m.lesson || ''))
   },
 
   applyMindData(data) {
@@ -1683,17 +1693,17 @@ export default {
     const list = Array.isArray(qa.questions) ? qa.questions.slice(0, 6) : []
     this.qaQuestions = list
     this.qaBatchTotal = list.length
-    this.qaAnsweredToday = Number(qa.answered_today || 0)
-    this.qaAnsweredTotal = Number(qa.answered_total != null ? qa.answered_total : (mem.qa_answered_total || 0))
+    this.setIfDiff('qaAnsweredToday', Number(qa.answered_today || 0))
+    this.setIfDiff('qaAnsweredTotal', Number(qa.answered_total != null ? qa.answered_total : (mem.qa_answered_total || 0)))
     this.syncCurrentQaCard()
 
     if (typeof mem.days_together === 'number' && mem.days_together > 0) {
-      this.daysTogether = mem.days_together
+      this.setIfDiff('daysTogether', mem.days_together)
     }
-    this.memRulesCount = Number(mem.rules_count || 0)
-    this.memCasesCount = Number(mem.cases_count || 0)
-    this.memTasteLine = String(mem.taste_line || '正在熟悉你的日常品味~')
-    this.memDreamNote = String(mem.dream_note || '答过的小好奇会在夜间沉淀进记忆')
+    this.setIfDiff('memRulesCount', Number(mem.rules_count || 0))
+    this.setIfDiff('memCasesCount', Number(mem.cases_count || 0))
+    this.setIfDiff('memTasteLine', String(mem.taste_line || '正在熟悉你的日常品味~'))
+    this.setIfDiff('memDreamNote', String(mem.dream_note || '答过的小好奇会在夜间沉淀进记忆'))
     this.memMilestones = Array.isArray(mem.milestones) ? mem.milestones.slice(0, 5) : []
     if (this.memMsIdx >= this.memMilestones.length) this.memMsIdx = 0
     this.syncCurrentMilestone()
@@ -1724,9 +1734,13 @@ export default {
   },
 
   saveCachedPad(data) {
-    try {
-      storage.set({ key: CACHE_KEY, value: JSON.stringify(data), success: () => {}, fail: () => {} })
-    } catch (e) {}
+    if (this.savePadTimer) clearTimeout(this.savePadTimer)
+    this.savePadTimer = setTimeout(() => {
+      this.savePadTimer = null
+      try {
+        storage.set({ key: CACHE_KEY, value: JSON.stringify(data), success: () => {}, fail: () => {} })
+      } catch (e) {}
+    }, 450)
   },
 
   loadCachedWorld() {
@@ -1743,9 +1757,13 @@ export default {
   },
 
   saveCachedWorld(data) {
-    try {
-      storage.set({ key: WORLD_CACHE_KEY, value: JSON.stringify(data), success: () => {}, fail: () => {} })
-    } catch (e) {}
+    if (this.saveWorldTimer) clearTimeout(this.saveWorldTimer)
+    this.saveWorldTimer = setTimeout(() => {
+      this.saveWorldTimer = null
+      try {
+        storage.set({ key: WORLD_CACHE_KEY, value: JSON.stringify(data), success: () => {}, fail: () => {} })
+      } catch (e) {}
+    }, 450)
   },
 
   loadCachedMind() {
@@ -1762,9 +1780,13 @@ export default {
   },
 
   saveCachedMind(data) {
-    try {
-      storage.set({ key: MIND_CACHE_KEY, value: JSON.stringify(data), success: () => {}, fail: () => {} })
-    } catch (e) {}
+    if (this.saveMindTimer) clearTimeout(this.saveMindTimer)
+    this.saveMindTimer = setTimeout(() => {
+      this.saveMindTimer = null
+      try {
+        storage.set({ key: MIND_CACHE_KEY, value: JSON.stringify(data), success: () => {}, fail: () => {} })
+      } catch (e) {}
+    }, 450)
   },
 
   canonicalPayloadKey(obj) {
@@ -1832,6 +1854,7 @@ export default {
           this.worldSyncing = false
           if (res && res.code === 200 && res.data) {
             this.diagWorldRttMs = Date.now() - t0
+            this.lastWorldFetchMs = Date.now()
             try {
               const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
               const sig = this.canonicalPayloadKey(parsed)
@@ -1931,14 +1954,19 @@ export default {
             try {
               const ack = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
               if (ack && typeof ack.stardust_total === 'number') {
-                this.stardustTotal = ack.stardust_total
-                if (typeof ack.bond_level === 'number') this.bondLevel = ack.bond_level
-                if (ack.bond_title) this.bondTitle = String(ack.bond_title)
-                if (typeof ack.next_level_stardust === 'number') this.nextLevelStardust = ack.next_level_stardust
+                this.setIfDiff('stardustTotal', ack.stardust_total)
+                if (typeof ack.bond_level === 'number') this.setIfDiff('bondLevel', ack.bond_level)
+                if (ack.bond_title) this.setIfDiff('bondTitle', String(ack.bond_title))
+                if (typeof ack.next_level_stardust === 'number') this.setIfDiff('nextLevelStardust', ack.next_level_stardust)
                 this.updateBondBar()
               }
               if (ack && ack.ack_line) this.showToast(String(ack.ack_line))
-              this.fetchWorld(false)
+              // 连点多颗星砂时防抖合并同步，避免 6 秒内连发 4 次 GET /world 抢占蓝牙代理
+              if (this.orbSyncTimer) clearTimeout(this.orbSyncTimer)
+              this.orbSyncTimer = setTimeout(() => {
+                this.orbSyncTimer = null
+                if (this.isForeground) this.fetchWorld(false)
+              }, 2500)
             } catch (e) {}
           } else {
             delete this.collectingIds[eid]
@@ -2288,8 +2316,8 @@ export default {
   background-color: #221c56;
 }
 
-.slide-qa { background-color: #261e5e; }
-.slide-memory { background-color: #261e5e; }
+.slide-qa { background-color: #241c58; }
+.slide-memory { background-color: #241c58; }
 
 .full-layer {
   position: absolute;
@@ -2315,7 +2343,7 @@ export default {
   width: 5px;
   height: 5px;
   border-radius: 3px;
-  background-color: rgba(246, 238, 255, 0.40);
+  background-color: #7c6db3;
   margin-left: 4px;
   margin-right: 4px;
 }
@@ -2330,79 +2358,35 @@ export default {
 }
 
 /* ==========================================
-   L1: 气象 / 音乐实时环境动效覆层（仅 1 层无限循环）
+   L2-B: 局部 256x256 1:1 瞬态星光/爱心/烟花（零全屏位移，760ms 后自动卸载）
    ========================================== */
-@keyframes starTwinkle {
-  0% { opacity: 0.24; }
-  50% { opacity: 0.94; }
-  100% { opacity: 0.24; }
-}
+@keyframes localBurstA { 0% { opacity: 0; } 24% { opacity: 1; } 70% { opacity: 0.82; } 100% { opacity: 0; } }
+@keyframes localBurstB { 0% { opacity: 0; } 24% { opacity: 1; } 70% { opacity: 0.82; } 100% { opacity: 0; } }
 
-@keyframes snowDrift {
-  0% { opacity: 0.35; transform: translateY(-16px); }
-  50% { opacity: 0.96; transform: translateY(8px); }
-  100% { opacity: 0.35; transform: translateY(26px); }
-}
-
-@keyframes rainFall {
-  0% { opacity: 0.28; transform: translateY(-22px); }
-  50% { opacity: 0.92; transform: translateY(10px); }
-  100% { opacity: 0.28; transform: translateY(34px); }
-}
-
-@keyframes notesFloat {
-  0% { opacity: 0.42; transform: translateY(12px); }
-  50% { opacity: 0.98; transform: translateY(-8px); }
-  100% { opacity: 0.42; transform: translateY(12px); }
-}
-
-@keyframes sunBreathe {
-  0% { opacity: 0.45; }
-  50% { opacity: 0.92; }
-  100% { opacity: 0.45; }
-}
-
-.fx-ambient { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; animation-name: starTwinkle; animation-duration: 4200ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
-.fx-snow-drift { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; animation-name: snowDrift; animation-duration: 5400ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
-.fx-rain-fall { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; animation-name: rainFall; animation-duration: 1800ms; animation-iteration-count: infinite; animation-timing-function: linear; }
-.fx-notes-float { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; animation-name: notesFloat; animation-duration: 2400ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
-.fx-sun-breathe { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; animation-name: sunBreathe; animation-duration: 4800ms; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
-
-/* L5: 瞬态烟花与点击光波（严格 1240ms 复位防残留） */
-@keyframes fullBurstA { 0% { opacity: 0; } 20% { opacity: 1; } 65% { opacity: 0.78; } 100% { opacity: 0; } }
-@keyframes fullBurstB { 0% { opacity: 0; } 20% { opacity: 1; } 65% { opacity: 0.78; } 100% { opacity: 0; } }
-@keyframes fullRiseA { 0% { opacity: 0; transform: translateY(24px); } 22% { opacity: 1; transform: translateY(4px); } 70% { opacity: 0.85; transform: translateY(-10px); } 100% { opacity: 0; transform: translateY(-22px); } }
-@keyframes fullRiseB { 0% { opacity: 0; transform: translateY(24px); } 22% { opacity: 1; transform: translateY(4px); } 70% { opacity: 0.85; transform: translateY(-10px); } 100% { opacity: 0; transform: translateY(-22px); } }
-@keyframes fullFlashA { 0% { opacity: 0; } 22% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes fullFlashB { 0% { opacity: 0; } 22% { opacity: 1; } 100% { opacity: 0; } }
-
-.fx-burst-idle { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; }
-.fx-burst-a { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullBurstA; animation-duration: 1200ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
-.fx-burst-b { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullBurstB; animation-duration: 1200ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
-.fx-rise-idle { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; }
-.fx-rise-a { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullRiseA; animation-duration: 1200ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
-.fx-rise-b { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullRiseB; animation-duration: 1200ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
-.tap-flash-idle { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; }
-.tap-flash-a { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullFlashA; animation-duration: 820ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
-.tap-flash-b { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; opacity: 0; animation-name: fullFlashB; animation-duration: 820ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.fx-burst-free-a { position: absolute; left: 88px; top: 120px; width: 256px; height: 256px; opacity: 0; animation-name: localBurstA; animation-duration: 760ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.fx-burst-free-b { position: absolute; left: 88px; top: 120px; width: 256px; height: 256px; opacity: 0; animation-name: localBurstB; animation-duration: 760ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.fx-burst-slots-a { position: absolute; left: 88px; top: 94px; width: 256px; height: 256px; opacity: 0; animation-name: localBurstA; animation-duration: 760ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.fx-burst-slots-b { position: absolute; left: 88px; top: 94px; width: 256px; height: 256px; opacity: 0; animation-name: localBurstB; animation-duration: 760ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.fx-burst-prop-a { position: absolute; left: 88px; top: 24px; width: 256px; height: 256px; opacity: 0; animation-name: localBurstA; animation-duration: 760ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
+.fx-burst-prop-b { position: absolute; left: 88px; top: 24px; width: 256px; height: 256px; opacity: 0; animation-name: localBurstB; animation-duration: 760ms; animation-iteration-count: 1; animation-timing-function: ease-out; animation-fill-mode: forwards; }
 
 /* ==========================================
-   L3: 漂浮星砂球（四角安全轨，绝不挡脸）
+   L3: 漂浮星砂球（严格 56x56 1:1 零缩放，四角安全轨绝不挡脸）
    ========================================== */
-.orb-slot-0 { position: absolute; left: 24px; top: 132px; width: 64px; height: 74px; flex-direction: column; align-items: center; justify-content: flex-start; }
-.orb-slot-1 { position: absolute; left: 344px; top: 132px; width: 64px; height: 74px; flex-direction: column; align-items: center; justify-content: flex-start; }
-.orb-slot-2 { position: absolute; left: 344px; top: 256px; width: 64px; height: 74px; flex-direction: column; align-items: center; justify-content: flex-start; }
+.orb-slot-0 { position: absolute; left: 24px; top: 132px; width: 64px; height: 76px; flex-direction: column; align-items: center; justify-content: flex-start; }
+.orb-slot-1 { position: absolute; left: 344px; top: 132px; width: 64px; height: 76px; flex-direction: column; align-items: center; justify-content: flex-start; }
+.orb-slot-2 { position: absolute; left: 344px; top: 256px; width: 64px; height: 76px; flex-direction: column; align-items: center; justify-content: flex-start; }
 
 .orb-img {
-  width: 54px;
-  height: 54px;
+  width: 56px;
+  height: 56px;
 }
 
 .orb-lbl {
   margin-top: 1px;
   font-size: 12px;
   font-weight: bold;
-  color: rgba(244, 238, 255, 0.92);
+  color: #f4eeff;
   text-align: center;
 }
 
@@ -2422,13 +2406,7 @@ export default {
 
 .tm-batt { flex-direction: row; align-items: center; }
 .tm-dot { width: 6px; height: 6px; border-radius: 3px; background-color: #6ee7b7; margin-right: 6px; }
-.tm-batt-txt { font-size: 14px; font-weight: bold; color: rgba(250, 246, 255, 0.94); }
-
-@keyframes dotPulse {
-  0% { opacity: 0.45; }
-  50% { opacity: 1; }
-  100% { opacity: 0.45; }
-}
+.tm-batt-txt { font-size: 14px; font-weight: bold; color: #faf6ff; }
 
 .mood-pill {
   flex-direction: row;
@@ -2438,9 +2416,9 @@ export default {
   padding-left: 10px;
   padding-right: 11px;
   border-radius: 13px;
-  background-color: rgba(255, 255, 255, 0.20);
+  background-color: #423482;
   border-width: 1px;
-  border-color: rgba(248, 240, 255, 0.46);
+  border-color: #9e8be0;
 }
 
 .mood-dot {
@@ -2514,7 +2492,7 @@ export default {
 .prop-hero-pop-a { position: absolute; left: 88px; top: 26px; width: 256px; height: 256px; animation-name: heroPopA; animation-duration: 560ms; animation-iteration-count: 1; animation-timing-function: ease-out; }
 .prop-hero-pop-b { position: absolute; left: 88px; top: 26px; width: 256px; height: 256px; animation-name: heroPopB; animation-duration: 560ms; animation-iteration-count: 1; animation-timing-function: ease-out; }
 
-.scrim-prop { position: absolute; left: 0px; top: 232px; width: 432px; height: 282px; }
+.scrim-prop { position: absolute; left: 0px; top: 294px; width: 432px; height: 220px; }
 .scrim-voice { position: absolute; left: 0px; top: 294px; width: 432px; height: 220px; }
 .scrim-slots { position: absolute; left: 0px; top: 364px; width: 432px; height: 150px; }
 
@@ -2527,23 +2505,23 @@ export default {
 .lyric-box-free { position: absolute; left: 26px; top: 382px; width: 380px; height: 60px; flex-direction: column; justify-content: center; align-items: center; }
 .lyric-box-slots { position: absolute; left: 26px; top: 344px; width: 380px; height: 62px; flex-direction: column; justify-content: center; align-items: center; }
 .lyric-cur { width: 380px; font-size: 19px; font-weight: bold; line-height: 26px; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
-.lyric-next { width: 372px; margin-top: 3px; font-size: 14px; font-weight: normal; line-height: 20px; color: rgba(246, 238, 255, 0.90); text-align: center; lines: 1; text-overflow: ellipsis; }
+.lyric-next { width: 372px; margin-top: 3px; font-size: 14px; font-weight: normal; line-height: 20px; color: #ede5ff; text-align: center; lines: 1; text-overflow: ellipsis; }
 
 .prop-voice { position: absolute; left: 34px; top: 278px; width: 364px; height: 122px; flex-direction: column; justify-content: center; align-items: center; }
 .prop-title { width: 364px; font-size: 23px; font-weight: bold; line-height: 32px; color: #ffffff; text-align: center; lines: 2; text-overflow: ellipsis; }
-.prop-summary { width: 352px; margin-top: 8px; font-size: 16px; line-height: 24px; color: rgba(248, 242, 255, 0.94); text-align: center; lines: 2; text-overflow: ellipsis; }
+.prop-summary { width: 352px; margin-top: 8px; font-size: 16px; line-height: 24px; color: #f3ecff; text-align: center; lines: 2; text-overflow: ellipsis; }
 
 .slots-bar-single { position: absolute; left: 36px; top: 414px; width: 360px; height: 46px; flex-direction: row; justify-content: center; align-items: center; }
 .slots-bar-dual { position: absolute; left: 36px; top: 414px; width: 360px; height: 46px; flex-direction: row; justify-content: space-between; align-items: center; }
-.slot-single-btn { width: 228px; height: 46px; border-radius: 23px; background-color: rgba(238, 226, 255, 0.26); border-width: 1px; border-color: rgba(250, 244, 255, 0.52); justify-content: center; align-items: center; }
-.slot-single-btn:active { background-color: rgba(238, 226, 255, 0.44); }
-.slot-dual-btn { width: 172px; height: 46px; border-radius: 23px; background-color: rgba(238, 226, 255, 0.26); border-width: 1px; border-color: rgba(250, 244, 255, 0.52); justify-content: center; align-items: center; }
-.slot-dual-btn:active { background-color: rgba(238, 226, 255, 0.44); }
+.slot-single-btn { width: 228px; height: 46px; border-radius: 23px; background-color: #46378c; border-width: 1px; border-color: #b4a3f0; justify-content: center; align-items: center; }
+.slot-single-btn:active { background-color: #5d4bb0; }
+.slot-dual-btn { width: 172px; height: 46px; border-radius: 23px; background-color: #46378c; border-width: 1px; border-color: #b4a3f0; justify-content: center; align-items: center; }
+.slot-dual-btn:active { background-color: #5d4bb0; }
 .slot-btn-txt { font-size: 18px; font-weight: bold; color: #ffffff; lines: 1; text-overflow: ellipsis; }
 
 .reply-row { position: absolute; left: 32px; top: 410px; width: 368px; height: 54px; flex-direction: row; justify-content: space-between; align-items: center; }
-.reply-no { width: 152px; height: 54px; border-radius: 27px; background-color: rgba(236, 224, 255, 0.24); border-width: 1px; border-color: rgba(248, 240, 255, 0.48); justify-content: center; align-items: center; }
-.reply-no:active { background-color: rgba(255, 255, 255, 0.36); }
+.reply-no { width: 152px; height: 54px; border-radius: 27px; background-color: #453688; border-width: 1px; border-color: #b09ee8; justify-content: center; align-items: center; }
+.reply-no:active { background-color: #5b49a8; }
 .reply-no-txt { font-size: 18px; font-weight: bold; color: #ffffff; }
 .reply-yes-wrap { position: relative; width: 202px; height: 54px; justify-content: center; align-items: center; }
 .reply-yes-wrap:active { opacity: 0.85; }
@@ -2554,10 +2532,10 @@ export default {
 .confirm-hero { position: absolute; left: 88px; top: 38px; width: 256px; height: 256px; }
 .confirm-voice { position: absolute; left: 34px; top: 300px; width: 364px; flex-direction: column; align-items: center; }
 .confirm-q { width: 364px; font-size: 22px; font-weight: bold; line-height: 31px; color: #ffffff; text-align: center; }
-.confirm-sub { margin-top: 8px; font-size: 15px; color: rgba(248, 240, 255, 0.92); text-align: center; }
+.confirm-sub { margin-top: 8px; font-size: 15px; color: #f1e6ff; text-align: center; }
 
 /* ==========================================
-   子屏公共头
+   子屏公共头（纯实色暮光快路径，横滑 0 Alpha 混合开销）
    ========================================== */
 .sub-header {
   position: absolute;
@@ -2579,16 +2557,16 @@ export default {
   padding-left: 10px;
   padding-right: 11px;
   border-radius: 13px;
-  background-color: rgba(255, 255, 255, 0.22);
+  background-color: #3d327d;
   border-width: 1px;
-  border-color: rgba(250, 244, 255, 0.48);
+  border-color: #8e7cd6;
 }
 
 .fresh-dot { width: 7px; height: 7px; border-radius: 4px; margin-right: 6px; }
 .fresh-txt { font-size: 13px; font-weight: bold; color: #ffffff; }
 
 /* ==========================================
-   第 2 屏：啾啾想懂你（1:1 抗锯齿头像 + 通透琉璃气泡发问 + 是/不清楚/否）
+   第 2 屏：啾啾想懂你（1:1 抗锯齿头像 + 实色暮光高对比卡 + 是/不清楚/否）
    ========================================== */
 .qa-hero-row {
   position: absolute;
@@ -2639,14 +2617,14 @@ export default {
 .qa-progress {
   font-size: 13px;
   font-weight: bold;
-  color: rgba(248, 242, 255, 0.94);
+  color: #f3ecff;
 }
 
 .qa-ctx-txt {
   width: 300px;
   margin-top: 5px;
   font-size: 13px;
-  color: rgba(246, 238, 255, 0.92);
+  color: #e6dcff;
   lines: 1;
   text-overflow: ellipsis;
 }
@@ -2662,9 +2640,9 @@ export default {
   padding-top: 16px;
   padding-bottom: 16px;
   border-radius: 26px;
-  background-color: rgba(216, 198, 255, 0.17);
+  background-color: #342970;
   border-width: 1px;
-  border-color: rgba(252, 246, 255, 0.62);
+  border-color: #9e8be0;
   flex-direction: column;
   justify-content: center;
 }
@@ -2694,16 +2672,16 @@ export default {
   width: 118px;
   height: 80px;
   border-radius: 24px;
-  background-color: rgba(244, 88, 152, 0.46);
+  background-color: #9c346e;
   border-width: 1px;
-  border-color: rgba(255, 218, 234, 0.76);
+  border-color: #f5a3cc;
   flex-direction: column;
   justify-content: center;
   align-items: center;
 }
 
 .qa-btn-no:active {
-  background-color: rgba(244, 88, 152, 0.64);
+  background-color: #b84384;
 }
 
 .qa-title-no {
@@ -2723,16 +2701,16 @@ export default {
   width: 120px;
   height: 80px;
   border-radius: 24px;
-  background-color: rgba(86, 158, 248, 0.40);
+  background-color: #325d9e;
   border-width: 1px;
-  border-color: rgba(224, 242, 255, 0.72);
+  border-color: #93c5fd;
   flex-direction: column;
   justify-content: center;
   align-items: center;
 }
 
 .qa-btn-unsure:active {
-  background-color: rgba(86, 158, 248, 0.58);
+  background-color: #4272ba;
 }
 
 .qa-title-unsure {
@@ -2752,16 +2730,16 @@ export default {
   width: 122px;
   height: 80px;
   border-radius: 24px;
-  background-color: #8448ff;
+  background-color: #7c3aed;
   border-width: 1px;
-  border-color: #fae8ff;
+  border-color: #e9d5ff;
   flex-direction: column;
   justify-content: center;
   align-items: center;
 }
 
 .qa-btn-yes:active {
-  background-color: #9d6bff;
+  background-color: #9358ff;
 }
 
 .qa-title-yes {
@@ -2786,9 +2764,9 @@ export default {
   padding-left: 18px;
   padding-right: 18px;
   border-radius: 26px;
-  background-color: rgba(216, 198, 255, 0.16);
+  background-color: #342970;
   border-width: 1px;
-  border-color: rgba(252, 246, 255, 0.58);
+  border-color: #9e8be0;
   flex-direction: column;
   justify-content: center;
   align-items: center;
@@ -2816,7 +2794,7 @@ export default {
 .qa-rest-hint {
   margin-top: 5px;
   font-size: 13px;
-  color: rgba(246, 238, 255, 0.90);
+  color: #e6dcff;
 }
 
 .qa-rest-btn-wrap {
@@ -2830,7 +2808,7 @@ export default {
 }
 
 /* ==========================================
-   第 3 屏：成长记忆馆（明亮琉璃卡 + 进化里程碑）
+   第 3 屏：成长记忆馆（零大图实色暮光卡 + 进化里程碑）
    ========================================== */
 .growth-hero-card {
   position: absolute;
@@ -2843,9 +2821,9 @@ export default {
   padding-top: 12px;
   padding-bottom: 12px;
   border-radius: 22px;
-  background-color: rgba(216, 198, 255, 0.18);
+  background-color: #352a73;
   border-width: 1px;
-  border-color: rgba(252, 246, 255, 0.60);
+  border-color: #9e8be0;
   flex-direction: column;
   justify-content: space-between;
 }
@@ -2864,7 +2842,7 @@ export default {
   width: 340px;
   height: 8px;
   border-radius: 4px;
-  background-color: rgba(255, 255, 255, 0.26);
+  background-color: #4c3f91;
   flex-direction: row;
   align-items: center;
 }
@@ -2883,12 +2861,12 @@ export default {
 }
 
 .cog-chip { font-size: 13px; font-weight: bold; color: #ffffff; }
-.cog-sep { font-size: 13px; color: rgba(246, 238, 255, 0.65); margin-left: 8px; margin-right: 8px; }
+.cog-sep { font-size: 13px; color: #b7a8eb; margin-left: 8px; margin-right: 8px; }
 
 .taste-txt {
   width: 340px;
   font-size: 13px;
-  color: rgba(250, 246, 255, 0.94);
+  color: #f4eeff;
   lines: 1;
   text-overflow: ellipsis;
 }
@@ -2904,15 +2882,15 @@ export default {
   padding-top: 14px;
   padding-bottom: 12px;
   border-radius: 22px;
-  background-color: rgba(210, 192, 255, 0.15);
+  background-color: #302569;
   border-width: 1px;
-  border-color: rgba(248, 242, 255, 0.54);
+  border-color: #8e7cd6;
   flex-direction: column;
   justify-content: flex-start;
 }
 
 .milestone-card:active {
-  background-color: rgba(232, 218, 255, 0.30);
+  background-color: #413387;
 }
 
 .ms-top {
@@ -2933,9 +2911,9 @@ export default {
   padding-left: 9px;
   padding-right: 9px;
   border-radius: 12px;
-  background-color: rgba(96, 198, 255, 0.36);
+  background-color: #2d6496;
   border-width: 1px;
-  border-color: rgba(224, 242, 254, 0.68);
+  border-color: #93c5fd;
   justify-content: center;
   align-items: center;
   margin-right: 6px;
@@ -2948,15 +2926,15 @@ export default {
   padding-left: 9px;
   padding-right: 9px;
   border-radius: 12px;
-  background-color: rgba(232, 152, 255, 0.38);
+  background-color: #6b3b96;
   border-width: 1px;
-  border-color: rgba(250, 232, 255, 0.68);
+  border-color: #e9d5ff;
   justify-content: center;
   align-items: center;
 }
 
 .ms-tag-txt { font-size: 12px; font-weight: bold; color: #ffffff; }
-.ms-idx { font-size: 13px; font-weight: bold; color: rgba(248, 242, 255, 0.92); }
+.ms-idx { font-size: 13px; font-weight: bold; color: #efe8ff; }
 .ms-empty-title { font-size: 16px; font-weight: bold; color: #ffffff; margin-bottom: 6px; }
 
 .ms-lesson {
@@ -2981,9 +2959,9 @@ export default {
   padding-top: 9px;
   padding-bottom: 9px;
   border-radius: 18px;
-  background-color: rgba(210, 192, 255, 0.14);
+  background-color: #2d2363;
   border-width: 1px;
-  border-color: rgba(246, 238, 255, 0.48);
+  border-color: #7e6dc2;
   flex-direction: column;
   justify-content: space-between;
 }
@@ -3003,7 +2981,7 @@ export default {
   align-items: center;
 }
 
-.badge-strip-lbl { font-size: 12px; font-weight: bold; color: rgba(246, 240, 255, 0.92); margin-right: 8px; }
+.badge-strip-lbl { font-size: 12px; font-weight: bold; color: #ede5ff; margin-right: 8px; }
 
 .badge-chip {
   height: 22px;
@@ -3011,15 +2989,15 @@ export default {
   padding-right: 9px;
   margin-right: 6px;
   border-radius: 11px;
-  background-color: rgba(236, 168, 255, 0.36);
+  background-color: #64388e;
   border-width: 1px;
-  border-color: rgba(250, 236, 255, 0.64);
+  border-color: #d8b4fe;
   justify-content: center;
   align-items: center;
 }
 
 .badge-chip-txt { font-size: 12px; font-weight: bold; color: #ffffff; }
-.badge-empty-txt { font-size: 12px; color: rgba(244, 236, 255, 0.85); lines: 1; text-overflow: ellipsis; }
+.badge-empty-txt { font-size: 12px; color: #dfd4ff; lines: 1; text-overflow: ellipsis; }
 
 .sub-hint {
   position: absolute;
@@ -3027,14 +3005,14 @@ export default {
   top: 414px;
   width: 364px;
   font-size: 13px;
-  color: rgba(244, 238, 255, 0.90);
+  color: #e5dcff;
   text-align: center;
   lines: 1;
   text-overflow: ellipsis;
 }
 
-.empty-refresh-btn { width: 344px; height: 52px; border-radius: 26px; background-color: rgba(240, 230, 255, 0.28); border-width: 1px; border-color: rgba(252, 246, 255, 0.58); justify-content: center; align-items: center; }
-.empty-refresh-btn:active { background-color: rgba(240, 230, 255, 0.46); }
+.empty-refresh-btn { width: 344px; height: 52px; border-radius: 26px; background-color: #43358a; border-width: 1px; border-color: #b8a6f2; justify-content: center; align-items: center; }
+.empty-refresh-btn:active { background-color: #5645a8; }
 .empty-refresh-txt { font-size: 17px; font-weight: bold; color: #ffffff; }
 
 .deck-feedback {

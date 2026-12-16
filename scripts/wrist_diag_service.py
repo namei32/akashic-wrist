@@ -29,16 +29,17 @@ TELEMETRY_KEEP_LINES = 200
 VALID_TELEMETRY_KINDS = frozenset({"boot", "session", "sensor", "error", "perf"})
 
 DEFAULT_TUNING: dict[str, Any] = {
-    "poll_ms": 8000,
+    "poll_ms": 15000,
     "awake_music_ms": 300000,
     "lyric_offset_ms": 0,
-    "accel_alpha": 0.15,
-    "accel_ratio": 0.65,
+    "accel_alpha": 0.06,
+    "accel_ratio": 0.45,
     "accel_min": 0.65,
     "accel_peaks": 2,
     "accel_window_ms": 1200,
     "accel_debounce_ms": 180,
-    "accel_auto_stop_ms": 45000,
+    "accel_auto_stop_ms": 20000,
+    "idle_anim": False,
     "diag_until_ts": 0,
     "diag_sensor": False,
 }
@@ -86,6 +87,9 @@ def sanitize_tuning_dict(raw: Mapping[str, Any], *, now_ts: int | None = None) -
         clamped = round(max(lo, min(hi, float(val))), 3)
         if abs(clamped - float(DEFAULT_TUNING[key])) >= 1e-6:
             out[key] = clamped
+
+    if raw.get("idle_anim") is True:
+        out["idle_anim"] = True
 
     diag_until = raw.get("diag_until_ts")
     if not isinstance(diag_until, bool) and isinstance(diag_until, (int, float)):
@@ -266,6 +270,8 @@ def _cli() -> int:
     p_set.add_argument("--accel-window-ms", type=int)
     p_set.add_argument("--accel-debounce-ms", type=int)
     p_set.add_argument("--accel-auto-stop-ms", type=int)
+    p_set.add_argument("--idle-anim", dest="idle_anim", action="store_true", default=None)
+    p_set.add_argument("--no-idle-anim", dest="idle_anim", action="store_false")
 
     p_tail = sub.add_parser("tail", help="Read recent telemetry entries")
     p_tail.add_argument("--limit", type=int, default=20)
@@ -322,6 +328,7 @@ def _cli() -> int:
             "accel_window_ms": args.accel_window_ms,
             "accel_debounce_ms": args.accel_debounce_ms,
             "accel_auto_stop_ms": args.accel_auto_stop_ms,
+            "idle_anim": args.idle_anim,
         }
         for k, v in mapping.items():
             if v is not None:

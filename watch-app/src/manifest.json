@@ -1,8 +1,8 @@
 {
   "package": "com.akashic.wrist",
   "name": "啾啾拍板",
-  "versionName": "0.17.1",
-  "versionCode": 21,
+  "versionName": "0.18.0",
+  "versionCode": 22,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [
@@ -29,7 +29,7 @@
     }
   ],
   "config": {
-    "logLevel": "log",
+    "logLevel": "warn",
     "designWidth": 432,
     "debug": false
   },

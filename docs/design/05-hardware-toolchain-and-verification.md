@@ -53,8 +53,10 @@
 ### `SG-7`：无线 ADB + AstroBox 零人工安全侧载闭环 — **已通过（2026-12-16，`v0.17.1`）**
 - 在 Xiaomi 14 + REDMI Watch 6 上完整跑通零人工无线刷表：WSL2 `@miwt/adb` 推包至 `/sdcard/Download/akashic-wrist/` → 单次 `pm disable-user --user 0 com.mi.health` 并等 `[ACL BR/EDR:N LE:N]` 释放 → AstroBox 首页点「重新连接 REDMI Watch 6」→ UIAutomator 驱动「安装快应用 → 浏览 → 下载 → 选中 `.rpk` → 确定」→ 监听 AstroBox `LiveActivity` logcat 至 `100%` 且 `removed successfully`（~20s）→ `finally` 强退 AstroBox、`pm enable com.mi.health` 并拉起，8s 内 `[ACL BR/EDR:Y LE:N]` 无损回连且 Bond 完整。整套状态机与 4 小时冷却锁已固化至 `scripts/auto_sideload_watch.py`。
 
-### `SG-4` / `SG-5` / `SG-6`：`v0.17.1` 体感、3 屏同频帧率与续航实测 — **已装机，待日常佩戴遥测回填**
-- 模拟器 3 屏 5 态与 `92/92` 回归及 `v0.17.1` 无线侧载装机均已通过；待手机切回 Tailscale 在线并在真机打开快应用触发 `POST /debug/telemetry` 采样与日常佩戴观测后，将 `SG-4`/`SG-5`/`SG-6` 实测数据回填本表。
+### `SG-4` / `SG-5` / `SG-6`：`v0.17.1` 首轮真机遥测回填与 `v0.18.0` 流畅度重构
+- **2026-12-16 16:51–16:56 `v0.17.1` 真机首轮遥测实锤**：
+  - **`SG-4` 加速度计基线已实测**：REDMI Watch 6 固件 `3.100.043` 回调单位确认为 **`m/s²`**（静止基线 `9.801–9.855`），`interval: 'ui'` 实测采样率 **`15.8–15.9 Hz`**（709–713 次/45s）；轻晃 `max_delta=2.423`，甩腕 `max_delta=8.318`（`mag_max=17.889`）。遥测同时定位到原 EMA 先更新基线再算阈值导致甩腕自抬阈值的缺陷；已先经热参数下发 `accel_alpha=0.06` / `accel_ratio=0.45` / `poll_ms=20000` / `accel_auto_stop_ms=15000`，并在 `v0.18.0` 中降为 `interval: 'normal'` + 强峰冻结基线 EMA。
+  - **`SG-5` / `SG-6` 流畅度与会话实测**：真机前台 2 轮共 `4.4 分钟` 实测 `batt_start=97% → batt_end=97%`、`world_err=0`、`world_rtt=641–692ms`、`mind_rtt=168–631ms`；但起雾态 `216×257 → 432×514` 2× 软件缩放叠加常驻角色动画、3 层全屏点击动画与 2/3 屏满屏底图 + `rgba()` 半透明 `<swiper>` 导致真机体感发卡。`v0.18.0` 已按全量 1:1 零缩放 + 2 屏/3 屏零大图实色暮光快路径 + 常态静止/互动局部 `256×256` 弹跳重构，待 4 小时防掉 Bond 冷却窗后覆装实测验证流畅度与甩腕触发。
 
 ## 3. MVP 端到端验收清单（TST-001）
 
