@@ -551,7 +551,7 @@ class WristGatewayAsyncTests(unittest.TestCase):
             self.assertTrue(dry["ok"])
             self.assertEqual(dry["artifact"]["version"], "0.17.1")
 
-            # Simulate mid-flight failure and verify finally ALWAYS recovers AstroBox + com.mi.health
+            # Simulate mid-flight failure AFTER pm disable-user and verify finally ALWAYS recovers AstroBox + com.mi.health
             calls: list[list[str]] = []
 
             def _fake_adb(_bin: str, _serial: str, args: list[str], *, timeout: int = 20) -> subprocess.CompletedProcess[str]:
@@ -572,8 +572,15 @@ class WristGatewayAsyncTests(unittest.TestCase):
                         stdout="XX:23:AB [ DUAL ] [ACL BR/EDR:N LE:N] REDMI Watch 6 23AB\n",
                         stderr="",
                     )
-                if args and args[0] == "shell" and "start" in args:
-                    raise RuntimeError("simulated_launch_crash")
+                if args[:3] == ["shell", "cat", auto_sideload_watch.PHONE_UI_XML]:
+                    return subprocess.CompletedProcess(
+                        args,
+                        0,
+                        stdout='<hierarchy><node text="重新连接 REDMI Watch 6" enabled="true" bounds="[42,945][606,1032]" /></hierarchy>',
+                        stderr="",
+                    )
+                if args[:3] == ["shell", "input", "tap"]:
+                    raise RuntimeError("simulated_tap_crash_after_disable")
                 return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
 
             with self.assertRaises(RuntimeError):
@@ -641,17 +648,21 @@ class WristGatewayAsyncTests(unittest.TestCase):
                 )
 
             ui_sequence = [
-                # 1. AstroBox home disconnected
+                # 0. AstroBox cold-start splash (must poll until home UI is ready!)
+                '<hierarchy><node text="" enabled="true" bounds="[0,0][1200,2670]" /></hierarchy>',
+                # 1. AstroBox home rendered (disconnected) -> triggers Mi Health disable + ACL release
                 '<hierarchy><node text="重新连接 REDMI Watch 6" enabled="true" bounds="[42,945][606,1032]" /></hierarchy>',
-                # 2. AstroBox home connected
+                # 2. Re-check after ACL release -> tap 重新连接
+                '<hierarchy><node text="重新连接 REDMI Watch 6" enabled="true" bounds="[42,945][606,1032]" /></hierarchy>',
+                # 3. AstroBox home connected -> tap 安装快应用
                 '<hierarchy><node text="已连接 REDMI Watch 6" enabled="true" bounds="[54,951][552,1026]" /><node text="安装快应用" enabled="true" bounds="[327,1065][588,1275]" /></hierarchy>',
-                # 3. Picker initial screen (最近 tab -> tap 浏览)
+                # 4. Picker initial screen (最近 tab -> tap 浏览)
                 '<hierarchy><node text="浏览" enabled="true" bounds="[600,369][1155,473]" /></hierarchy>',
-                # 4. Picker 浏览 tab -> tap 下载
+                # 5. Picker 浏览 tab -> tap 下载
                 '<hierarchy><node text="下载" resource-id="com.android.fileexplorer:id/entry_name" enabled="true" bounds="[214,1202][1071,1268]" /></hierarchy>',
-                # 5. Picker 下载 list -> select target RPK
+                # 6. Picker 下载 list -> select target RPK
                 '<hierarchy><node text="com.akashic.wrist.release.0.17.1.rpk" enabled="true" bounds="[257,687][999,826]" /></hierarchy>',
-                # 6. Picker selected -> tap 确定
+                # 7. Picker selected -> tap 确定
                 '<hierarchy><node text="确定" resource-id="com.android.fileexplorer:id/btnConfirm" enabled="true" bounds="[931,2453][1139,2563]" /></hierarchy>',
             ]
             bt_calls = 0

@@ -303,10 +303,45 @@ def _parse_live_activity_logcat(logcat_text: str) -> dict[str, dict[str, Any]]:
     return activities
 
 
-def _dump_ui_nodes(runner: Any, adb_bin: str, serial: str) -> list[dict[str, Any]]:
-    runner(adb_bin, serial, ["shell", "uiautomator", "dump", PHONE_UI_XML], timeout=25)
-    cat_res = runner(adb_bin, serial, ["shell", "cat", PHONE_UI_XML], timeout=15)
-    return _parse_ui_nodes(cat_res.stdout)
+def _dump_ui_nodes(
+    runner: Any,
+    adb_bin: str,
+    serial: str,
+    *,
+    retries: int = 2,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> list[dict[str, Any]]:
+    for attempt in range(max(1, retries)):
+        runner(adb_bin, serial, ["shell", "uiautomator", "dump", PHONE_UI_XML], timeout=25)
+        cat_res = runner(adb_bin, serial, ["shell", "cat", PHONE_UI_XML], timeout=15)
+        nodes = _parse_ui_nodes(cat_res.stdout)
+        if nodes:
+            return nodes
+        if attempt + 1 < retries:
+            sleep_fn(1.0)
+    return []
+
+
+def _wait_ui_node(
+    runner: Any,
+    adb_bin: str,
+    serial: str,
+    *,
+    matcher: Callable[[list[dict[str, Any]]], dict[str, Any] | None],
+    timeout_sec: int = 12,
+    interval_sec: float = 1.5,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    polls = max(1, int(timeout_sec / max(0.5, interval_sec)))
+    last_nodes: list[dict[str, Any]] = []
+    for idx in range(polls):
+        last_nodes = _dump_ui_nodes(runner, adb_bin, serial, retries=1, sleep_fn=sleep_fn)
+        found = matcher(last_nodes)
+        if found is not None:
+            return found, last_nodes
+        if idx + 1 < polls:
+            sleep_fn(interval_sec)
+    return None, last_nodes
 
 
 def _tap_node(runner: Any, adb_bin: str, serial: str, node: dict[str, Any]) -> None:
@@ -421,53 +456,82 @@ def run_sideload(
         )
         steps_log.append(f"pushed:{remote_rpk}")
 
-        # 2. Ensure phone display is awake for UIAutomator
+        # 2. Ensure phone display is awake & unlocked before touching Mi Health
         pwr = runner(adb_bin, chosen, ["shell", "dumpsys", "power"])
         if "mWakefulness=Awake" not in pwr.stdout:
             runner(adb_bin, chosen, ["shell", "input", "keyevent", "224"])
             sleep_fn(1.0)
             steps_log.append("screen:woke")
 
-        # 3. Single-shot Mi Health hand-off + wait for Bluetooth ACL release ([ACL BR/EDR:N LE:N])
-        runner(adb_bin, chosen, ["shell", "am", "force-stop", MI_HEALTH_PKG])
-        steps_log.append("stopped:com.mi.health")
-        if allow_disable_mi_health:
-            runner(adb_bin, chosen, ["shell", "pm", "disable-user", "--user", "0", MI_HEALTH_PKG])
-            mi_disabled = True
-            steps_log.append("disabled:com.mi.health")
-
-        acl_released = False
-        for _ in range(max(1, acl_release_timeout_sec)):
-            bt_res = runner(adb_bin, chosen, ["shell", "dumpsys", "bluetooth_manager"])
-            bt_st = _parse_watch_bt_status(bt_res.stdout, watch_keyword=watch_keyword)
-            if not bt_st["found"] or bt_st["acl_connected"] is False:
-                acl_released = True
-                break
-            sleep_fn(1.0)
-        steps_log.append(f"bt_acl_released:{acl_released}")
-
-        # 4. Launch AstroBox & connect watch ONLY via home button (never switch-device drawer!)
+        # 3. Cold-start AstroBox FIRST and wait until its home UI finishes rendering (4-6s on cold boot)
         launch_res = runner(adb_bin, chosen, ["shell", "am", "start", "-n", ASTROBOX_ACTIVITY])
         if launch_res.returncode != 0:
             raise RuntimeError(f"failed to start AstroBox: {(launch_res.stderr or launch_res.stdout).strip()}")
         steps_log.append("launched:astrobox")
         sleep_fn(2.0)
 
-        nodes = _dump_ui_nodes(runner, adb_bin, chosen)
+        home_btn, nodes = _wait_ui_node(
+            runner,
+            adb_bin,
+            chosen,
+            matcher=lambda ns: _find_ui_node(ns, text_contains="已连接")
+            or _find_ui_node(ns, text_prefix="重新连接")
+            or _find_ui_node(ns, text="安装快应用"),
+            timeout_sec=16,
+            interval_sec=1.5,
+            sleep_fn=sleep_fn,
+        )
+        if home_btn is None:
+            raise RuntimeError("astrobox_home_ui_cold_start_timeout")
+        steps_log.append("astrobox:home_ready")
+
+        # 4. Single-shot Mi Health hand-off ONLY after AstroBox UI is confirmed ready
         connected = _find_ui_node(nodes, text_contains="已连接") is not None
         if not connected:
-            reconn = _find_ui_node(nodes, text_prefix="重新连接")
-            if reconn is None:
-                raise RuntimeError("astrobox_home_reconnect_button_not_found")
-            _tap_node(runner, adb_bin, chosen, reconn)
-            steps_log.append(f"tapped:reconnect({reconn['cx']},{reconn['cy']})")
-            polls = max(1, connect_timeout_sec // 2)
-            for _ in range(polls):
-                sleep_fn(2.0)
-                nodes = _dump_ui_nodes(runner, adb_bin, chosen)
-                if _find_ui_node(nodes, text_contains="已连接") is not None:
-                    connected = True
+            runner(adb_bin, chosen, ["shell", "am", "force-stop", MI_HEALTH_PKG])
+            steps_log.append("stopped:com.mi.health")
+            if allow_disable_mi_health:
+                runner(adb_bin, chosen, ["shell", "pm", "disable-user", "--user", "0", MI_HEALTH_PKG])
+                mi_disabled = True
+                steps_log.append("disabled:com.mi.health")
+
+            acl_released = False
+            for _ in range(max(1, acl_release_timeout_sec)):
+                bt_res = runner(adb_bin, chosen, ["shell", "dumpsys", "bluetooth_manager"])
+                bt_st = _parse_watch_bt_status(bt_res.stdout, watch_keyword=watch_keyword)
+                if not bt_st["found"] or bt_st["acl_connected"] is False:
+                    acl_released = True
                     break
+                sleep_fn(1.0)
+            steps_log.append(f"bt_acl_released:{acl_released}")
+
+            # Connect watch ONLY via home screen button (never switch-device drawer!)
+            reconn, nodes = _wait_ui_node(
+                runner,
+                adb_bin,
+                chosen,
+                matcher=lambda ns: _find_ui_node(ns, text_contains="已连接") or _find_ui_node(ns, text_prefix="重新连接"),
+                timeout_sec=6,
+                interval_sec=1.5,
+                sleep_fn=sleep_fn,
+            )
+            if _find_ui_node(nodes, text_contains="已连接") is not None:
+                connected = True
+            else:
+                if reconn is None:
+                    raise RuntimeError("astrobox_home_reconnect_button_not_found")
+                _tap_node(runner, adb_bin, chosen, reconn)
+                steps_log.append(f"tapped:reconnect({reconn['cx']},{reconn['cy']})")
+                conn_node, nodes = _wait_ui_node(
+                    runner,
+                    adb_bin,
+                    chosen,
+                    matcher=lambda ns: _find_ui_node(ns, text_contains="已连接"),
+                    timeout_sec=max(4, connect_timeout_sec),
+                    interval_sec=2.0,
+                    sleep_fn=sleep_fn,
+                )
+                connected = conn_node is not None
         if not connected:
             raise RuntimeError("astrobox_watch_connect_timeout")
         steps_log.append("astrobox:watch_connected")
@@ -483,28 +547,65 @@ def run_sideload(
         # 6. Verified UI picker flow: 安装快应用 -> (浏览 -> 下载) -> target .rpk -> 确定
         install_btn = _find_ui_node(nodes, text="安装快应用")
         if install_btn is None:
+            install_btn, nodes = _wait_ui_node(
+                runner,
+                adb_bin,
+                chosen,
+                matcher=lambda ns: _find_ui_node(ns, text="安装快应用"),
+                timeout_sec=6,
+                interval_sec=1.5,
+                sleep_fn=sleep_fn,
+            )
+        if install_btn is None:
             raise RuntimeError("astrobox_install_quickapp_button_not_found")
         _tap_node(runner, adb_bin, chosen, install_btn)
         steps_log.append("tapped:安装快应用")
         sleep_fn(1.5)
 
-        nodes = _dump_ui_nodes(runner, adb_bin, chosen)
-        rpk_node = _find_ui_node(nodes, text=artifact["name"])
-        if rpk_node is None:
+        rpk_node, nodes = _wait_ui_node(
+            runner,
+            adb_bin,
+            chosen,
+            matcher=lambda ns: _find_ui_node(ns, text=artifact["name"])
+            or _find_ui_node(ns, text="浏览")
+            or _find_ui_node(ns, desc="浏览")
+            or _find_ui_node(ns, text="下载"),
+            timeout_sec=8,
+            interval_sec=1.5,
+            sleep_fn=sleep_fn,
+        )
+        if _find_ui_node(nodes, text=artifact["name"]) is None:
             browse_btn = _find_ui_node(nodes, text="浏览") or _find_ui_node(nodes, desc="浏览")
             if browse_btn is not None:
                 _tap_node(runner, adb_bin, chosen, browse_btn)
                 steps_log.append("tapped:浏览")
                 sleep_fn(1.0)
-                nodes = _dump_ui_nodes(runner, adb_bin, chosen)
-            dl_btn = _find_ui_node(
-                nodes, text="下载", resource_id="com.android.fileexplorer:id/entry_name"
-            ) or _find_ui_node(nodes, text="下载")
+            dl_btn, nodes = _wait_ui_node(
+                runner,
+                adb_bin,
+                chosen,
+                matcher=lambda ns: _find_ui_node(
+                    ns, text="下载", resource_id="com.android.fileexplorer:id/entry_name"
+                )
+                or _find_ui_node(ns, text="下载"),
+                timeout_sec=6,
+                interval_sec=1.5,
+                sleep_fn=sleep_fn,
+            )
             if dl_btn is not None:
                 _tap_node(runner, adb_bin, chosen, dl_btn)
                 steps_log.append("tapped:下载")
                 sleep_fn(1.5)
-                nodes = _dump_ui_nodes(runner, adb_bin, chosen)
+            rpk_node, nodes = _wait_ui_node(
+                runner,
+                adb_bin,
+                chosen,
+                matcher=lambda ns: _find_ui_node(ns, text=artifact["name"]),
+                timeout_sec=8,
+                interval_sec=1.5,
+                sleep_fn=sleep_fn,
+            )
+        else:
             rpk_node = _find_ui_node(nodes, text=artifact["name"])
 
         if rpk_node is None:
@@ -513,10 +614,18 @@ def run_sideload(
         steps_log.append(f"selected:{artifact['name']}")
         sleep_fn(1.5)
 
-        nodes = _dump_ui_nodes(runner, adb_bin, chosen)
-        confirm_btn = _find_ui_node(
-            nodes, text="确定", resource_id="com.android.fileexplorer:id/btnConfirm"
-        ) or _find_ui_node(nodes, text="确定")
+        confirm_btn, _ = _wait_ui_node(
+            runner,
+            adb_bin,
+            chosen,
+            matcher=lambda ns: _find_ui_node(
+                ns, text="确定", resource_id="com.android.fileexplorer:id/btnConfirm"
+            )
+            or _find_ui_node(ns, text="确定"),
+            timeout_sec=6,
+            interval_sec=1.5,
+            sleep_fn=sleep_fn,
+        )
         if confirm_btn is None:
             raise RuntimeError("picker_confirm_button_not_found")
         _tap_node(runner, adb_bin, chosen, confirm_btn)
