@@ -723,7 +723,7 @@ def _build_live_activity(
     # P5: Sedentary fog state
     if fog_level > 0 and isinstance(sit, int):
         whisper = (
-            f"连坐{sit}分钟玻璃起雾啦，甩甩手腕叫醒我？"
+            f"连坐{sit}分钟玻璃起雾啦，轻点两下擦雾叫醒我~"
             if fog_level >= 2
             else f"坐了{sit}分钟啦，起身伸个懒腰吧~"
         )
@@ -735,7 +735,7 @@ def _build_live_activity(
                 "fx": env["weather_fx"],
                 "badge": f"连坐 {sit}m",
                 "title": "玻璃起雾啦",
-                "subtitle": "甩腕或连点擦雾",
+                "subtitle": "轻点两下擦雾",
                 "whisper": whisper,
                 "since_hm": vitals.get("observed_hm") or "",
             },

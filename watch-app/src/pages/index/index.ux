@@ -16,10 +16,10 @@
         <!-- L0: 静态星海/天气底图（已预烘焙四角微星，常态仅底图+角色 2 层零多余叠加） -->
         <image class="full-layer" src="{{bgSrc}}" onclick="onTapStage"></image>
 
-        <!-- L1: 仅在听歌/雨雪/暖阳等特殊天气下挂载 1:1 静态环境叠层，常态 0 节点 -->
+        <!-- L1: 仅在无雾且听歌/雨雪/暖阳等特殊天气下挂载 1:1 静态环境叠层（起雾期互斥卸载，立省 888KB RGBA 显存） -->
         <image
           class="full-layer"
-          if="{{!hasProposal && pageIdx === 0 && worldFxSrc !== ''}}"
+          if="{{!hasProposal && pageIdx === 0 && fogLevel <= 0 && worldFxSrc !== ''}}"
           src="{{worldFxSrc}}"
           onclick="onTapStage"
         ></image>
@@ -366,7 +366,7 @@ import vibrator from '@system.vibrator'
 import { API_BASE, WRIST_TOKEN } from '../../common/local_secret'
 
 const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-const WRIST_VER = '0.19.0'
+const WRIST_VER = '0.19.1'
 const AWAKE_NORMAL_MS = 120000
 const AWAKE_MUSIC_MS = 300000
 const CACHE_KEY = 'akashic_pad_cache_v1'
@@ -503,8 +503,9 @@ export default {
     tapToggle: false,
     popActive: false,
     fxVisible: false,
-    // Accelerometer adaptive EMA shake detector (SG-4)
+    // Accelerometer adaptive EMA shake detector (SG-4; disabled by default on NuttX for zero uORB risk)
     sensorSubscribed: false,
+    shakeDisarmed: false,
     sensorBaseline: 0,
     shakePeakCount: 0,
     shakeFirstPeakMs: 0,
@@ -514,6 +515,7 @@ export default {
     tunePollMs: 15000,
     tuneAwakeMusicMs: AWAKE_MUSIC_MS,
     tuneLyricOffsetMs: 0,
+    tuneAccelEnabled: false,
     tuneAccelAlpha: 0.06,
     tuneAccelRatio: 0.45,
     tuneAccelMin: 0.65,
@@ -814,6 +816,7 @@ export default {
     this.tunePollMs = Math.round(numIn(cfg.poll_ms, 15000, 4000, 30000))
     this.tuneAwakeMusicMs = Math.round(numIn(cfg.awake_music_ms, AWAKE_MUSIC_MS, 60000, 600000))
     this.tuneLyricOffsetMs = Math.round(numIn(cfg.lyric_offset_ms, 0, -15000, 15000))
+    this.tuneAccelEnabled = cfg.accel_enabled === true
     this.tuneAccelAlpha = numIn(cfg.accel_alpha, 0.06, 0.05, 0.45)
     this.tuneAccelRatio = numIn(cfg.accel_ratio, 0.45, 0.25, 2.0)
     this.tuneAccelMin = numIn(cfg.accel_min, 0.65, 0.2, 8.0)
@@ -1032,11 +1035,11 @@ export default {
   },
 
   // ==========================================================
-  // SG-4: Adaptive EMA Accelerometer Wrist-Shake Wake (Zero Off-Screen Drain)
+  // SG-4: Sedentary Fog Wake (Touch 2-Tap Primary; Accelerometer Opt-In Only & Async-Decoupled)
   // ==========================================================
   syncSensorSubscription() {
     const baseOk = this.isForeground && this.pageIdx === 0 && !this.hasProposal && this.confirmSlot === null
-    const fogNeed = baseOk && this.fogLevel > 0
+    const fogNeed = baseOk && this.fogLevel > 0 && this.tuneAccelEnabled === true
     const diagNeed = baseOk && !fogNeed && this.isDiagActive() && this.tuneDiagSensor && !this.diagSensorDone
     if (fogNeed) {
       if (this.sensorSubscribed && this.sensorDiagOnly) {
@@ -1052,6 +1055,7 @@ export default {
 
   subscribeShakeSensor(isDiagOnly) {
     if (this.sensorSubscribed) return
+    this.shakeDisarmed = false
     this.sensorBaseline = 0
     this.shakePeakCount = 0
     this.shakeFirstPeakMs = 0
@@ -1070,7 +1074,7 @@ export default {
       sensor.subscribeAccelerometer({
         interval: 'normal',
         callback: (ret) => {
-          if (!ret || !this.isForeground) return
+          if (this.shakeDisarmed || !ret || !this.isForeground) return
           if (!this.sensorDiagOnly && this.fogLevel <= 0) return
           const x = Number(ret.x || 0)
           const y = Number(ret.y || 0)
@@ -1105,14 +1109,20 @@ export default {
             }
             this.shakeLastPeakMs = now
             if (this.shakePeakCount >= (this.tuneAccelPeaks || 2)) {
+              this.shakeDisarmed = true
               this.shakePeakCount = 0
               this.shakeCooldownUntilMs = now + 3500
               this.sensorDiagTriggered = true
-              if (this.sensorDiagOnly) {
-                this.unsubscribeShakeSensor('diag_shake_detected')
-              } else {
-                this.triggerMotionWake('shake')
-              }
+              const diagMode = this.sensorDiagOnly
+              // CRITICAL (Vela NuttX uORB safety): NEVER call unsubscribeAccelerometer() or heavy UI/IO
+              // synchronously inside the native C sensor callback (prevents Use-After-Free hardfault!).
+              setTimeout(() => {
+                if (diagMode) {
+                  this.unsubscribeShakeSensor('diag_shake_detected')
+                } else {
+                  this.triggerMotionWake('shake')
+                }
+              }, 50)
             }
           }
         },
@@ -1168,51 +1178,69 @@ export default {
 
   triggerMotionWake(method) {
     if (this.wakeSubmitting) return
-    this.unsubscribeShakeSensor()
+    this.unsubscribeShakeSensor('wake')
     this.fogLevel = 0
     this.fogTapCount = 0
-    this.doubleBuzz()
-    this.holdAmbientMood('salute', 480)
+    this.buzz()
+    const until = Math.floor(Date.now() / 1000) + 480
+    this.ambientMood = 'salute'
+    this.ambientHoldUntilTs = until
+    this.toastMsg = '呼哇——雾散啦，满血复活~'
+    if (this.toastTimer) clearTimeout(this.toastTimer)
+    this.toastTimer = setTimeout(() => {
+      this.toastMsg = ''
+      this.toastTimer = null
+      this.refreshVisuals()
+    }, 2600)
+    // 单帧仅做卸载雾层与角色切换，不叠加大烟花解码，错峰执行存储与蓝牙 POST
     this.refreshVisuals()
-    this.triggerFullScreenFx('firework')
-    this.showToast('呼哇——雾散啦，满血复活~')
 
     if (!API_BASE || !WRIST_TOKEN) return
     this.wakeSubmitting = true
-    try {
-      fetch.fetch({
-        url: API_BASE + '/world/wake',
-        method: 'POST',
-        header: this.makeHeaders(true),
-        data: JSON.stringify({
-          method: method || 'rub_tap',
-          request_id: this.makeReqId('wake')
-        }),
-        responseType: 'text',
-        success: (res) => {
-          this.wakeSubmitting = false
-          if (res && res.code === 200 && res.data) {
-            try {
-              const ack = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
-              if (ack && ack.ack_line) this.showToast(String(ack.ack_line))
-              if (ack && typeof ack.stardust_total === 'number') {
-                this.stardustTotal = ack.stardust_total
-                if (typeof ack.bond_level === 'number') this.bondLevel = ack.bond_level
-                if (ack.bond_title) this.bondTitle = String(ack.bond_title)
-                if (typeof ack.next_level_stardust === 'number') this.nextLevelStardust = ack.next_level_stardust
-                this.updateBondBar()
-              }
-              this.fetchWorld(false)
-            } catch (e) {}
+    setTimeout(() => {
+      try {
+        storage.set({
+          key: MOOD_CACHE_KEY,
+          value: JSON.stringify({ mood: 'salute', until: until }),
+          success: () => {},
+          fail: () => {}
+        })
+      } catch (e) {}
+      try {
+        fetch.fetch({
+          url: API_BASE + '/world/wake',
+          method: 'POST',
+          header: this.makeHeaders(true),
+          data: JSON.stringify({
+            method: method || 'rub_tap',
+            request_id: this.makeReqId('wake')
+          }),
+          responseType: 'text',
+          success: (res) => {
+            this.wakeSubmitting = false
+            if (res && res.code === 200 && res.data) {
+              try {
+                const ack = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
+                if (ack && ack.ack_line) this.showToast(String(ack.ack_line))
+                if (ack && typeof ack.stardust_total === 'number') {
+                  this.stardustTotal = ack.stardust_total
+                  if (typeof ack.bond_level === 'number') this.bondLevel = ack.bond_level
+                  if (ack.bond_title) this.bondTitle = String(ack.bond_title)
+                  if (typeof ack.next_level_stardust === 'number') this.nextLevelStardust = ack.next_level_stardust
+                  this.updateBondBar()
+                }
+                this.fetchWorld(false)
+              } catch (e) {}
+            }
+          },
+          fail: () => {
+            this.wakeSubmitting = false
           }
-        },
-        fail: () => {
-          this.wakeSubmitting = false
-        }
-      })
-    } catch (e) {
-      this.wakeSubmitting = false
-    }
+        })
+      } catch (e) {
+        this.wakeSubmitting = false
+      }
+    }, 140)
   },
 
   pad2(n) {
@@ -2358,21 +2386,20 @@ export default {
     this.bumpScreenAwake()
     const nowMs = Date.now()
 
-    // Silent rub-tap wake fallback when screen is foggy (3 taps within 3s)
+    // Zero-sensor safe 2-tap rub wake when screen is foggy (2 taps within 3.5s)
     if (this.fogLevel > 0) {
-      if (nowMs - this.lastFogTapMs < 3000) {
+      if (nowMs - this.lastFogTapMs < 3500) {
         this.fogTapCount += 1
       } else {
         this.fogTapCount = 1
       }
       this.lastFogTapMs = nowMs
-      if (this.fogTapCount >= 3) {
+      if (this.fogTapCount >= 2) {
         this.triggerMotionWake('rub_tap')
         return
       }
       this.buzz()
-      this.triggerFullScreenFx('calm')
-      this.showToast('再点 ' + (3 - this.fogTapCount) + ' 下或甩甩手腕擦雾~')
+      this.showToast('再轻点 1 下擦散雾气~')
       return
     }
 

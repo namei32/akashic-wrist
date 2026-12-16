@@ -32,6 +32,7 @@ DEFAULT_TUNING: dict[str, Any] = {
     "poll_ms": 15000,
     "awake_music_ms": 300000,
     "lyric_offset_ms": 0,
+    "accel_enabled": False,
     "accel_alpha": 0.06,
     "accel_ratio": 0.45,
     "accel_min": 0.65,
@@ -90,6 +91,8 @@ def sanitize_tuning_dict(raw: Mapping[str, Any], *, now_ts: int | None = None) -
 
     if raw.get("idle_anim") is True:
         out["idle_anim"] = True
+    if raw.get("accel_enabled") is True:
+        out["accel_enabled"] = True
 
     diag_until = raw.get("diag_until_ts")
     if not isinstance(diag_until, bool) and isinstance(diag_until, (int, float)):
@@ -272,6 +275,9 @@ def _cli() -> int:
     p_set.add_argument("--accel-auto-stop-ms", type=int)
     p_set.add_argument("--idle-anim", dest="idle_anim", action="store_true", default=None)
     p_set.add_argument("--no-idle-anim", dest="idle_anim", action="store_false")
+    p_set.add_argument("--accel-enabled", dest="accel_enabled", action="store_true", default=None)
+    p_set.add_argument("--no-accel-enabled", dest="accel_enabled", action="store_false")
+    p_set.add_argument("--reset", action="store_true", help="Clear all overrides back to clean defaults")
 
     p_tail = sub.add_parser("tail", help="Read recent telemetry entries")
     p_tail.add_argument("--limit", type=int, default=20)
@@ -316,11 +322,16 @@ def _cli() -> int:
         return 0
 
     if args.cmd == "set":
+        if args.reset:
+            _atomic_write_json(tuning_path, {})
+            print(json.dumps({"ok": True, "tuning_path": str(tuning_path), "active": {}}, ensure_ascii=False, indent=2))
+            return 0
         cur = load_tuning_overrides(tuning_path, now_ts=now_ts)
         mapping = {
             "poll_ms": args.poll_ms,
             "awake_music_ms": args.awake_music_ms,
             "lyric_offset_ms": args.lyric_offset_ms,
+            "accel_enabled": args.accel_enabled,
             "accel_alpha": args.accel_alpha,
             "accel_ratio": args.accel_ratio,
             "accel_min": args.accel_min,
