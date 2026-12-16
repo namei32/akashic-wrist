@@ -5,9 +5,16 @@
 1. 制品门禁：校验 .rpk 存在、体积 <= 2.6 MiB、zip 内 manifest.json 满足 debug=false 与 component=false；
 2. 蓝牙防掉 Bond 冷却锁：默认 4 小时内禁止重复抢占蓝牙通道（sideload_state.json，权限 0600），
    防止短时高频切换导致 Link Key 失效（bondState=10）；
-3. 默认仅使用 `am force-stop com.mi.health` 避免 `pm disable-user`，仅当显式传入 `--allow-disable-mi-health` 时才执行；
-4. `try / finally` 强制恢复：无论成功、超时或中断，必定强退 AstroBox 并恢复小米运动健康在线；
-5. 支持 `--probe-sg7` 只读硬件/Intent 探针，在实操前核验手机 ADB 连通性、AstroBox ACTION_VIEW .rpk 路由与蓝牙 Bond 状态。
+3. 经 2026-12-16 Xiaomi 14 HyperOS + REDMI Watch 6 真机实证（SG-7）：
+   - `am force-stop com.mi.health` 会被 `com.mi.health:device` 在 <1s 内拉起并继续占用手表 ACL；
+   - 单次 `pm disable-user --user 0 com.mi.health` 后必须等待 `dumpsys bluetooth_manager` 出现
+     `[ACL BR/EDR:N LE:N]`（约 4~6s）再由 AstroBox 首页点「重新连接 REDMI Watch 6」；
+   - AstroBox 不支持外部 `file://` VIEW Intent（提示“未知资源类型”），可靠路径为 UIAutomator 驱动：
+     「安装快应用 → 浏览 → 下载 → 选中目标 .rpk → 确定」，并监听 AstroBox `LiveActivity` logcat
+     直到进度达 100% 且 `removed successfully`；
+4. `try / finally` 无条件恢复：清理临时 UI XML、强退 AstroBox、`pm enable com.mi.health`、拉起小米运动健康并
+   轮询 `dumpsys bluetooth_manager` 确认 `[ACL BR/EDR:Y` 重连恢复；
+5. 支持 `--probe-sg7` 只读硬件探针，在实操前核验手机 ADB 连通性、AstroBox/小米运动健康包体与蓝牙 Bond/ACL 状态。
 """
 
 from __future__ import annotations
@@ -15,12 +22,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
-from typing import Any
+from typing import Any, Callable
+import xml.etree.ElementTree as ET
 import zipfile
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -36,6 +44,15 @@ MI_HEALTH_PKG = "com.mi.health"
 ASTROBOX_PKG = "moe.astralsight.astrobox"
 ASTROBOX_ACTIVITY = "moe.astralsight.astrobox/.MainActivity"
 PHONE_STAGE_DIR = "/sdcard/Download/akashic-wrist"
+PHONE_UI_XML = "/data/local/tmp/akashic_ui.xml"
+DEFAULT_WATCH_KEYWORD = "REDMI Watch"
+
+_BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+_LA_CREATED_RE = re.compile(r"Live activity ([0-9A-Za-z_-]+) created\.")
+_LA_STATE_RE = re.compile(
+    r"Building notification for activity:\s*([0-9A-Za-z_-]+),\s*state:\s*\{[^}]*percent=(\d+)[^}]*progress=([0-9.]+)"
+)
+_LA_REMOVED_RE = re.compile(r"Live activity ([0-9A-Za-z_-]+) removed successfully\.")
 
 
 class SideloadGateError(RuntimeError):
@@ -171,13 +188,139 @@ def _parse_attached_devices(adb_devices_stdout: str) -> list[str]:
     return attached
 
 
-def probe_sg7(adb_bin: str, serial: str) -> dict[str, Any]:
-    """只读 SG-7 探针：核验 ADB 连通性、AstroBox 包/Intent 解析能力与蓝牙 Bond 状态。"""
+def _parse_watch_bt_status(bt_dump: str, watch_keyword: str = DEFAULT_WATCH_KEYWORD) -> dict[str, Any]:
+    """从 `dumpsys bluetooth_manager` 提取目标手表的 Bond 行与 ACL 连接态。"""
+    needle = watch_keyword.lower()
+    for raw in bt_dump.splitlines():
+        line = raw.strip()
+        if needle not in line.lower():
+            continue
+        if "[ACL " not in line:
+            continue
+        if "[ACL BR/EDR:N LE:N]" in line:
+            return {"found": True, "acl_connected": False, "line": line}
+        if "BR/EDR:Y" in line or "LE:Y" in line:
+            return {"found": True, "acl_connected": True, "line": line}
+        return {"found": True, "acl_connected": None, "line": line}
+    return {"found": False, "acl_connected": None, "line": ""}
+
+
+def _parse_ui_nodes(xml_text: str) -> list[dict[str, Any]]:
+    """解析 Android `uiautomator dump` XML，返回带中心坐标的可见节点列表。"""
+    text = (xml_text or "").strip()
+    if not text or "<hierarchy" not in text:
+        return []
+    start = text.find("<?xml")
+    if start < 0:
+        start = text.find("<hierarchy")
+    if start > 0:
+        text = text[start:]
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return []
+    nodes: list[dict[str, Any]] = []
+    for elem in root.iter("node"):
+        bounds = elem.attrib.get("bounds", "")
+        m = _BOUNDS_RE.search(bounds)
+        cx = cy = area = 0
+        if m:
+            x1, y1, x2, y2 = (int(m.group(i)) for i in range(1, 5))
+            if x2 > x1 and y2 > y1:
+                cx = (x1 + x2) // 2
+                cy = (y1 + y2) // 2
+                area = (x2 - x1) * (y2 - y1)
+        nodes.append(
+            {
+                "text": elem.attrib.get("text", ""),
+                "desc": elem.attrib.get("content-desc", ""),
+                "id": elem.attrib.get("resource-id", ""),
+                "enabled": elem.attrib.get("enabled", "true") == "true",
+                "bounds": bounds,
+                "cx": cx,
+                "cy": cy,
+                "area": area,
+            }
+        )
+    return nodes
+
+
+def _find_ui_node(
+    nodes: list[dict[str, Any]],
+    *,
+    text: str = "",
+    text_prefix: str = "",
+    text_contains: str = "",
+    desc: str = "",
+    resource_id: str = "",
+) -> dict[str, Any] | None:
+    """在 UI 节点列表中查找首个可见且匹配条件的节点。"""
+    for node in nodes:
+        if node["area"] <= 0 or not node["enabled"]:
+            continue
+        if resource_id and node["id"] != resource_id:
+            continue
+        if text and node["text"] != text:
+            continue
+        if text_prefix and not node["text"].startswith(text_prefix):
+            continue
+        if text_contains and text_contains not in node["text"]:
+            continue
+        if desc and node["desc"] != desc:
+            continue
+        return node
+    return None
+
+
+def _parse_live_activity_logcat(logcat_text: str) -> dict[str, dict[str, Any]]:
+    """解析 AstroBox `LiveActivity` 日志，追踪每个安装任务 UUID 的进度与结束态。"""
+    activities: dict[str, dict[str, Any]] = {}
+
+    def _entry(uid: str) -> dict[str, Any]:
+        return activities.setdefault(
+            uid,
+            {"created": False, "max_percent": 0, "max_progress": 0.0, "removed": False},
+        )
+
+    for raw in (logcat_text or "").splitlines():
+        m_c = _LA_CREATED_RE.search(raw)
+        if m_c:
+            _entry(m_c.group(1))["created"] = True
+            continue
+        m_s = _LA_STATE_RE.search(raw)
+        if m_s:
+            ent = _entry(m_s.group(1))
+            pct = int(m_s.group(2))
+            prog = float(m_s.group(3))
+            if pct > ent["max_percent"]:
+                ent["max_percent"] = pct
+            if prog > ent["max_progress"]:
+                ent["max_progress"] = prog
+            continue
+        m_r = _LA_REMOVED_RE.search(raw)
+        if m_r:
+            _entry(m_r.group(1))["removed"] = True
+    return activities
+
+
+def _dump_ui_nodes(runner: Any, adb_bin: str, serial: str) -> list[dict[str, Any]]:
+    runner(adb_bin, serial, ["shell", "uiautomator", "dump", PHONE_UI_XML], timeout=25)
+    cat_res = runner(adb_bin, serial, ["shell", "cat", PHONE_UI_XML], timeout=15)
+    return _parse_ui_nodes(cat_res.stdout)
+
+
+def _tap_node(runner: Any, adb_bin: str, serial: str, node: dict[str, Any]) -> None:
+    runner(adb_bin, serial, ["shell", "input", "tap", str(node["cx"]), str(node["cy"])], timeout=15)
+
+
+def probe_sg7(adb_bin: str, serial: str, watch_keyword: str = DEFAULT_WATCH_KEYWORD) -> dict[str, Any]:
+    """只读 SG-7 探针：核验 ADB 连通性、AstroBox/小米运动健康安装态与手表蓝牙 Bond/ACL 状态。"""
     devs = _run_adb(adb_bin, "", ["devices", "-l"])
     attached = _parse_attached_devices(devs.stdout)
     report: dict[str, Any] = {
         "adb_bin": adb_bin,
         "attached_devices": attached,
+        "sg7_method": "uiautomator_astrobox_picker",
         "ready": False,
     }
     if not attached:
@@ -189,36 +332,19 @@ def probe_sg7(adb_bin: str, serial: str) -> dict[str, Any]:
 
     astro_pkg = _run_adb(adb_bin, chosen, ["shell", "pm", "path", ASTROBOX_PKG])
     mi_pkg = _run_adb(adb_bin, chosen, ["shell", "pm", "path", MI_HEALTH_PKG])
-    intent_res = _run_adb(
-        adb_bin,
-        chosen,
-        [
-            "shell",
-            "cmd",
-            "package",
-            "resolve-activity",
-            "--brief",
-            "-a",
-            "android.intent.action.VIEW",
-            "-d",
-            f"file://{PHONE_STAGE_DIR}/probe.rpk",
-            "-n",
-            ASTROBOX_ACTIVITY,
-        ],
-    )
     bt_dump = _run_adb(adb_bin, chosen, ["shell", "dumpsys", "bluetooth_manager"])
+    watch_bt = _parse_watch_bt_status(bt_dump.stdout, watch_keyword=watch_keyword)
     bt_lines = [
         ln.strip()
         for ln in bt_dump.stdout.splitlines()
-        if any(k in ln.lower() for k in ("redmi watch", "bonded", "bondstate", "state:"))
-    ][:20]
+        if any(k in ln.lower() for k in (watch_keyword.lower(), "bonded devices:", "mstate"))
+    ][:12]
 
     report["astrobox_installed"] = astro_pkg.returncode == 0 and "package:" in astro_pkg.stdout
     report["mi_health_installed"] = mi_pkg.returncode == 0 and "package:" in mi_pkg.stdout
-    report["intent_resolve_rc"] = intent_res.returncode
-    report["intent_resolve_out"] = (intent_res.stdout or intent_res.stderr).strip()[:300]
+    report["watch_bt"] = watch_bt
     report["bt_summary"] = bt_lines
-    report["ready"] = bool(report["astrobox_installed"] and report["mi_health_installed"])
+    report["ready"] = bool(report["astrobox_installed"] and report["mi_health_installed"] and watch_bt["found"])
     return report
 
 
@@ -228,14 +354,19 @@ def run_sideload(
     state_path: Path,
     adb_bin: str = "adb",
     serial: str = "",
+    watch_keyword: str = DEFAULT_WATCH_KEYWORD,
     cooldown_hours: float = DEFAULT_COOLDOWN_HOURS,
     force_bypass_cooldown: bool = False,
-    allow_disable_mi_health: bool = False,
-    wait_install_sec: int = 25,
+    allow_disable_mi_health: bool = True,
+    acl_release_timeout_sec: int = 15,
+    connect_timeout_sec: int = 25,
+    wait_install_sec: int = 90,
+    reconnect_timeout_sec: int = 15,
     dry_run: bool = False,
     adb_runner: Any = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    """执行带硬安全锁与 finally 强制恢复的自动化侧载流程。"""
+    """执行带硬安全锁、已实证 SG-7 UIAutomator 流程与 finally 无条件恢复的自动化侧载。"""
     runner = adb_runner or _run_adb
     artifact = verify_rpk_artifact(rpk_path)
     cooldown = check_bond_cooldown(
@@ -251,6 +382,7 @@ def run_sideload(
         return {
             "ok": True,
             "dry_run": True,
+            "method": "uiautomator_astrobox_picker",
             "artifact": artifact,
             "cooldown": cooldown,
             "planned_remote_rpk": remote_rpk,
@@ -265,17 +397,38 @@ def run_sideload(
     chosen = serial or attached[0].split()[0]
 
     mi_disabled = False
+    bt_reconnected: bool | None = None
     status = "failed"
     note = ""
     try:
-        # 1. Stage .rpk onto phone storage
+        # 1. Stage .rpk onto phone storage under /sdcard/Download/akashic-wrist/
         runner(adb_bin, chosen, ["shell", "mkdir", "-p", PHONE_STAGE_DIR])
         push_res = runner(adb_bin, chosen, ["push", str(rpk_path), remote_rpk], timeout=60)
         if push_res.returncode != 0:
             raise RuntimeError(f"adb push failed: {(push_res.stderr or push_res.stdout).strip()}")
+        runner(
+            adb_bin,
+            chosen,
+            [
+                "shell",
+                "am",
+                "broadcast",
+                "-a",
+                "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+                "-d",
+                f"file://{remote_rpk}",
+            ],
+        )
         steps_log.append(f"pushed:{remote_rpk}")
 
-        # 2. Release Bluetooth link cleanly (prefer force-stop; avoid pm disable unless explicitly opted in)
+        # 2. Ensure phone display is awake for UIAutomator
+        pwr = runner(adb_bin, chosen, ["shell", "dumpsys", "power"])
+        if "mWakefulness=Awake" not in pwr.stdout:
+            runner(adb_bin, chosen, ["shell", "input", "keyevent", "224"])
+            sleep_fn(1.0)
+            steps_log.append("screen:woke")
+
+        # 3. Single-shot Mi Health hand-off + wait for Bluetooth ACL release ([ACL BR/EDR:N LE:N])
         runner(adb_bin, chosen, ["shell", "am", "force-stop", MI_HEALTH_PKG])
         steps_log.append("stopped:com.mi.health")
         if allow_disable_mi_health:
@@ -283,34 +436,135 @@ def run_sideload(
             mi_disabled = True
             steps_log.append("disabled:com.mi.health")
 
-        # 3. Launch AstroBox directly with ACTION_VIEW .rpk Intent (verified via APK manifest)
-        launch_res = runner(
-            adb_bin,
-            chosen,
-            [
-                "shell",
-                "am",
-                "start",
-                "-a",
-                "android.intent.action.VIEW",
-                "-d",
-                f"file://{remote_rpk}",
-                "-n",
-                ASTROBOX_ACTIVITY,
-            ],
-        )
-        steps_log.append(f"launched_astrobox_intent:rc={launch_res.returncode}")
-        if wait_install_sec > 0:
-            time.sleep(wait_install_sec)
+        acl_released = False
+        for _ in range(max(1, acl_release_timeout_sec)):
+            bt_res = runner(adb_bin, chosen, ["shell", "dumpsys", "bluetooth_manager"])
+            bt_st = _parse_watch_bt_status(bt_res.stdout, watch_keyword=watch_keyword)
+            if not bt_st["found"] or bt_st["acl_connected"] is False:
+                acl_released = True
+                break
+            sleep_fn(1.0)
+        steps_log.append(f"bt_acl_released:{acl_released}")
 
-        status = "dispatched_await_verify"
-        note = "RPK pushed & AstroBox launched; recovered com.mi.health in finally"
+        # 4. Launch AstroBox & connect watch ONLY via home button (never switch-device drawer!)
+        launch_res = runner(adb_bin, chosen, ["shell", "am", "start", "-n", ASTROBOX_ACTIVITY])
+        if launch_res.returncode != 0:
+            raise RuntimeError(f"failed to start AstroBox: {(launch_res.stderr or launch_res.stdout).strip()}")
+        steps_log.append("launched:astrobox")
+        sleep_fn(2.0)
+
+        nodes = _dump_ui_nodes(runner, adb_bin, chosen)
+        connected = _find_ui_node(nodes, text_contains="已连接") is not None
+        if not connected:
+            reconn = _find_ui_node(nodes, text_prefix="重新连接")
+            if reconn is None:
+                raise RuntimeError("astrobox_home_reconnect_button_not_found")
+            _tap_node(runner, adb_bin, chosen, reconn)
+            steps_log.append(f"tapped:reconnect({reconn['cx']},{reconn['cy']})")
+            polls = max(1, connect_timeout_sec // 2)
+            for _ in range(polls):
+                sleep_fn(2.0)
+                nodes = _dump_ui_nodes(runner, adb_bin, chosen)
+                if _find_ui_node(nodes, text_contains="已连接") is not None:
+                    connected = True
+                    break
+        if not connected:
+            raise RuntimeError("astrobox_watch_connect_timeout")
+        steps_log.append("astrobox:watch_connected")
+
+        # 5. Record pre-install LiveActivity baseline UUIDs from AstroBox logcat
+        pid_res = runner(adb_bin, chosen, ["shell", "pidof", ASTROBOX_PKG])
+        astro_pid = (pid_res.stdout or "").strip().split()[0] if (pid_res.stdout or "").strip() else ""
+        baseline_uuids: set[str] = set()
+        if astro_pid:
+            lc0 = runner(adb_bin, chosen, ["logcat", "-d", f"--pid={astro_pid}"])
+            baseline_uuids = set(_parse_live_activity_logcat(lc0.stdout).keys())
+
+        # 6. Verified UI picker flow: 安装快应用 -> (浏览 -> 下载) -> target .rpk -> 确定
+        install_btn = _find_ui_node(nodes, text="安装快应用")
+        if install_btn is None:
+            raise RuntimeError("astrobox_install_quickapp_button_not_found")
+        _tap_node(runner, adb_bin, chosen, install_btn)
+        steps_log.append("tapped:安装快应用")
+        sleep_fn(1.5)
+
+        nodes = _dump_ui_nodes(runner, adb_bin, chosen)
+        rpk_node = _find_ui_node(nodes, text=artifact["name"])
+        if rpk_node is None:
+            browse_btn = _find_ui_node(nodes, text="浏览") or _find_ui_node(nodes, desc="浏览")
+            if browse_btn is not None:
+                _tap_node(runner, adb_bin, chosen, browse_btn)
+                steps_log.append("tapped:浏览")
+                sleep_fn(1.0)
+                nodes = _dump_ui_nodes(runner, adb_bin, chosen)
+            dl_btn = _find_ui_node(
+                nodes, text="下载", resource_id="com.android.fileexplorer:id/entry_name"
+            ) or _find_ui_node(nodes, text="下载")
+            if dl_btn is not None:
+                _tap_node(runner, adb_bin, chosen, dl_btn)
+                steps_log.append("tapped:下载")
+                sleep_fn(1.5)
+                nodes = _dump_ui_nodes(runner, adb_bin, chosen)
+            rpk_node = _find_ui_node(nodes, text=artifact["name"])
+
+        if rpk_node is None:
+            raise RuntimeError(f"rpk_not_visible_in_picker:{artifact['name']}")
+        _tap_node(runner, adb_bin, chosen, rpk_node)
+        steps_log.append(f"selected:{artifact['name']}")
+        sleep_fn(1.5)
+
+        nodes = _dump_ui_nodes(runner, adb_bin, chosen)
+        confirm_btn = _find_ui_node(
+            nodes, text="确定", resource_id="com.android.fileexplorer:id/btnConfirm"
+        ) or _find_ui_node(nodes, text="确定")
+        if confirm_btn is None:
+            raise RuntimeError("picker_confirm_button_not_found")
+        _tap_node(runner, adb_bin, chosen, confirm_btn)
+        steps_log.append("tapped:确定")
+
+        # 7. Watch AstroBox LiveActivity logcat until 100% + removed successfully
+        installed_ok = False
+        max_seen_pct = 0
+        if wait_install_sec > 0 and astro_pid:
+            polls = max(1, wait_install_sec // 2)
+            no_start_polls = max(1, min(polls, 10))
+            started_uid = ""
+            pct100_polls = 0
+            for idx in range(polls):
+                sleep_fn(2.0)
+                lc = runner(adb_bin, chosen, ["logcat", "-d", f"--pid={astro_pid}"])
+                acts = _parse_live_activity_logcat(lc.stdout)
+                new_acts = {uid: st for uid, st in acts.items() if uid not in baseline_uuids}
+                if new_acts:
+                    # Pick most progressed new LiveActivity
+                    uid, st = max(new_acts.items(), key=lambda kv: (kv[1]["max_percent"], kv[1]["removed"]))
+                    started_uid = uid
+                    max_seen_pct = max(max_seen_pct, int(st["max_percent"]))
+                    if st["max_percent"] >= 100 or st["max_progress"] >= 0.999:
+                        pct100_polls += 1
+                        if st["removed"] or pct100_polls >= 2:
+                            installed_ok = True
+                            break
+                elif idx + 1 >= no_start_polls:
+                    raise RuntimeError("astrobox_install_not_started_no_live_activity")
+            if not installed_ok:
+                raise RuntimeError(f"astrobox_install_timeout:uid={started_uid}:max_pct={max_seen_pct}")
+            steps_log.append(f"live_activity:100pct(uid={started_uid[:8]})")
+            status = "installed_100pct"
+            note = f"LiveActivity=100% removed; serial={chosen}"
+        else:
+            status = "dispatched_await_verify"
+            note = f"picker confirmed without logcat wait; serial={chosen}"
     except Exception as exc:
         status = "error"
         note = str(exc)
         raise
     finally:
-        # Unconditional Bluetooth recovery guard (05-hardware iron rule)
+        # Unconditional Bluetooth & Mi Health recovery guard (05-hardware iron rule)
+        try:
+            runner(adb_bin, chosen, ["shell", "rm", "-f", PHONE_UI_XML])
+        except Exception:
+            pass
         try:
             runner(adb_bin, chosen, ["shell", "am", "force-stop", ASTROBOX_PKG])
             steps_log.append("stopped:astrobox")
@@ -327,6 +581,23 @@ def run_sideload(
             steps_log.append("restarted:com.mi.health")
         except Exception:
             pass
+        if reconnect_timeout_sec > 0:
+            try:
+                polls = max(1, reconnect_timeout_sec // 2)
+                for _ in range(polls):
+                    sleep_fn(2.0)
+                    bt_res = runner(adb_bin, chosen, ["shell", "dumpsys", "bluetooth_manager"])
+                    bt_st = _parse_watch_bt_status(bt_res.stdout, watch_keyword=watch_keyword)
+                    if bt_st["acl_connected"] is True:
+                        bt_reconnected = True
+                        break
+                if bt_reconnected is None:
+                    bt_reconnected = False
+                steps_log.append(f"bt_reconnected:{bt_reconnected}")
+            except Exception:
+                pass
+        if bt_reconnected is not None:
+            note = f"{note}; bt_reconnected={bt_reconnected}".strip("; ")
         record_sideload_attempt(state_path, artifact=artifact, status=status, note=note)
 
     return {
@@ -335,26 +606,39 @@ def run_sideload(
         "serial": chosen,
         "artifact": artifact,
         "remote_rpk": remote_rpk,
+        "bt_reconnected": bt_reconnected,
         "steps": steps_log,
     }
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Safe Bond-protected REDMI Watch 6 sideload orchestrator")
+    ap = argparse.ArgumentParser(description="Safe Bond-protected REDMI Watch 6 sideload orchestrator (SG-7 verified)")
     ap.add_argument("--rpk", default="", help="Path to signed release .rpk")
     ap.add_argument("--state-path", default=str(DEFAULT_STATE_PATH))
     ap.add_argument("--adb", default="adb")
     ap.add_argument("--serial", default="")
+    ap.add_argument("--watch-keyword", default=DEFAULT_WATCH_KEYWORD)
     ap.add_argument("--cooldown-hours", type=float, default=DEFAULT_COOLDOWN_HOURS)
     ap.add_argument("--force-bypass-cooldown", action="store_true")
-    ap.add_argument("--allow-disable-mi-health", action="store_true")
-    ap.add_argument("--wait-install-sec", type=int, default=25)
+    ap.add_argument(
+        "--allow-disable-mi-health",
+        action="store_true",
+        default=True,
+        help="Single-shot pm disable-user com.mi.health (required on HyperOS, restored unconditionally in finally)",
+    )
+    ap.add_argument(
+        "--no-disable-mi-health",
+        action="store_false",
+        dest="allow_disable_mi_health",
+        help="Skip pm disable-user and only run am force-stop com.mi.health",
+    )
+    ap.add_argument("--wait-install-sec", type=int, default=90)
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--probe-sg7", action="store_true", help="Run read-only SG-7 phone/ADB/AstroBox probe")
+    ap.add_argument("--probe-sg7", action="store_true", help="Run read-only SG-7 phone/ADB/AstroBox/BT probe")
     args = ap.parse_args()
 
     if args.probe_sg7:
-        res = probe_sg7(args.adb, args.serial)
+        res = probe_sg7(args.adb, args.serial, watch_keyword=args.watch_keyword)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0 if res.get("ready") else 1
 
@@ -368,6 +652,7 @@ def main() -> int:
             state_path=Path(args.state_path),
             adb_bin=args.adb,
             serial=args.serial,
+            watch_keyword=args.watch_keyword,
             cooldown_hours=args.cooldown_hours,
             force_bypass_cooldown=args.force_bypass_cooldown,
             allow_disable_mi_health=args.allow_disable_mi_health,

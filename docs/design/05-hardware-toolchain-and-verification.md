@@ -21,6 +21,7 @@
 | 端云双向真机联调与即时触发 | 真机 `v0.3.0` 经手机 Tailscale → `100.98.48.39:2237` → WSL `akashic-wrist-bridge.service` → 容器 UDS `wrist.sock` → `wrist@local` 双向打通：`GET /sprite` 同步门面与未读提醒，`POST /action`（`hungry_order` / `ack_reminders`）全部秒到；`wrist@local v0.2.0` 经 `programmatic.v1` 实现 0 秒直连后台拉起外卖比价 | 2026-12-08，`v0.3.0` + `wrist@local v0.2.0` 真机实测（`eat_1796716845447_6844` / `ack_1796716869687_5240`） |
 | Lua 表盘跨层读取与固件扩展库边界（`SG-3B`） | 使用 EasyFace 4.23（`DeviceType=565`、`432×514`）编译的探针与正式「啾啾星夜门面」表盘在 REDMI Watch 6 固件 `3.100.043` 真机实证：**`FS: OK`**（可直接 `io.open` 读取 `com.akashic.wrist` 落盘的 `sprite_state.json`）。同时对照 Vela 5.0 官方 `nuttx` 镜像（`nuttx_linit.c` `g_loadedlibs`）实锤全部 9 个 Lua 扩展库：`lvgl`、`dataman`、`activity`（仅含 `APPID` 与 `isShown`）、`animengine`、`topic`、`miwear`、`screen`、`navigator`（仅含 `finish`）、`vibrator`（含 `start`/`cancel`）；**固件无 Lua 拉起第三方快应用接口** | 2026-12-08，`SG-3B` 真机实测 + Vela 5.0 镜像核验 |
 | 小米健康云延迟与分桶实测（`SG-2`） | 国行 `hlth.io.mi.com`（`sid=miothealth`，官方 `longPolling` 扫码免密授权 `0600` 落盘）48 小时实测：**`heart_rate` 144 条**（间隔中位 600s / 10 分钟、最大 2400s，最新上云延迟 **8.9 分钟**）；**`steps` 179 条**（粒度 **60s / 1 分钟**，最新上云延迟 **11.9 分钟**，存在手表 `22***39` 与手机 `hl***31` 双 `sid` 源，必须采用 `daily_report` 聚合步数官方去重防翻倍，1 分钟细粒度桶用于久坐计算）；**`sleep_daily_report` & `sleep_segments`** 晨起完整产出（总时长 323 分钟、深睡 91 / 浅睡 232 / 清醒 3、评分 60、均心率 60）。据此定稿 **`stale_after = 45 分钟`**、**`sit_alert_minutes = 60 分钟`** | 2026-12-08 17:08 CST，`SG-2` 实测（`spikes/mi_health_probe.py` + `mi_health@local`） |
+| 无线 ADB + AstroBox 无人值守侧载（`SG-7`） | Xiaomi 14（HyperOS / `23127PN0CC`）+ REDMI Watch 6 真机实证：① 手机开 Clash/VPN 时无线调试设置页会显示虚拟 TUN IP（如 `172.19.0.1`），实连走局域网真实 IP（如 `192.168.31.110`）经 WSL2 `@miwt/adb` v36 配对与连接可用；② HyperOS 上仅 `am force-stop com.mi.health` 不持久（`com.mi.health:device` 1 秒内自拉起占回 ACL），需单次 `pm disable-user --user 0 com.mi.health` 并轮询 `dumpsys bluetooth_manager` 等待出现 `[ACL BR/EDR:N LE:N]`（约 4–6 秒）后再点 AstroBox 首页「重新连接 REDMI Watch 6」；③ AstroBox 拒绝 `file://` VIEW Intent（提示“未知资源类型”），可靠零人工路径为 UIAutomator 驱动「安装快应用 → 浏览 → 下载 → 选中 `.rpk` → 确定」并监听 AstroBox `LiveActivity` logcat 至 `100%` + `removed successfully`（`2.35 MiB` 实测约 20 秒装完）；④ 装完立即 `am force-stop` AstroBox、`pm enable com.mi.health` 并拉起，8 秒内 `[ACL BR/EDR:Y LE:N]` 无损回连且 9 台已配对设备 Bond 完整无弹窗（已固化入 `scripts/auto_sideload_watch.py` 并叠加 4 小时防掉 Bond 冷却锁） | 2026-12-16 16:41 CST，`SG-7` 真机实测（`v0.17.1` `sha256=111d1bc00107...` 零人工无线侧载成功） |
 
 ### B. 外部参考线索（来自 `kllss/redmi-watch-6-vela-input`，待本机复核）
 
@@ -30,8 +31,8 @@
 ### C. 未知边界（进入 Spike Gates，未实测前禁止凭假设写死）
 
 - MVP 阶段的 4 个硬件/云端未知边界（`SG-1`、`SG-2`、`SG-3`、`SG-3B`）均已完成真机或固件镜像实证；
-- 随 [0006](../decisions/0006-cyber-symbiote-four-screen-living-world.md) 与 [09 赛博共生体规格](09-cyber-symbiote-living-world-spec.md) 引入体感甩腕与 3 屏实时同频，新增 3 项**待真机实测**门禁（`v0.16.0` 一次性覆盖侧载后回填实测数据）：
-  - **`SG-4`（待真机实测）**：REDMI Watch 6 固件 `3.100.043` 上 `@system.sensor` `subscribeAccelerometer` 的实际单位（`m/s²` vs `g`）、回调频率、甩腕两下峰值范围与 `onHide()` 退订后无残留唤醒（当前已以自适应 EMA 基线 + 45s 自动退订 + 3 连点擦雾兜底）。
+- 随 [0006](../decisions/0006-cyber-symbiote-four-screen-living-world.md) 与 [09 赛博共生体规格](09-cyber-symbiote-living-world-spec.md) 引入体感甩腕与 3 屏实时同频，新增 3 项**待真机佩戴采样回填**门禁（`v0.17.1` 已于 2026-12-16 覆盖装机并带 `POST /debug/telemetry` + `tuning` 热调参）：
+  - **`SG-4`（待真机实测）**：REDMI Watch 6 固件 `3.100.043` 上 `@system.sensor` `subscribeAccelerometer` 的实际单位（`m/s²` vs `g`）、回调频率、甩腕两下峰值范围与 `onHide()` 退订后无残留唤醒（当前已以自适应 EMA 基线 + 45s 自动退订 + 3 连点擦雾兜底，且可经 `wrist_diag_service.py diag-on --sensor` 采集 15s 单次样本并通过 `tuning` 热调参）。
   - **`SG-5`（待真机实测）**：第 1 屏同时运行静态底图 + 环境/音符覆层 + 角色律动 + 最多 3 枚星砂球 + 瞬态烟花的真机帧率与内存表现。
   - **`SG-6`（待真机实测）**：3 屏 `<swiper>` 切屏流畅度、前台 10 秒轮询 `/world` 及听歌态 5 分钟常亮滚歌词在日常佩戴下的实际续航表现（以及锁屏下后台 `VirtualDisplay` 音频焦点与蓝牙耳机出声表现）。
 
@@ -49,8 +50,11 @@
 ### `SG-2`：小米健康云体征实测 — **已通过（2026-12-08）**
 - 通过官方扫码通道（`spikes/mi_health_qr_auth.py`）免密落盘 `0600` 只读凭据，运行 `spikes/mi_health_probe.py --hours 48` 完成真云端采样，确认 8.9–11.9 分钟上云延迟、1 分钟步数桶、双 `sid` 须走 `daily_report` 聚合去重与完整睡眠日报告；`mi_health@local` 已热激活并接通 `USER_INFORMATION` 与 `wrist@local /sprite`，[0004](../decisions/0004-network-topology-and-plugin-contracts.md) 已转正为 `accepted`。
 
-### `SG-4` / `SG-5` / `SG-6`：`v0.16.0` 体感、3 屏同频帧率与续航实测 — **待真机一次性侧载后回填**
-- 模拟器 3 屏 5 态与 `92/92` 回归已于 2026-12-15 通过（见 [09 规格 · 落地验收证据](09-cyber-symbiote-living-world-spec.md#10-v0160-落地验收证据与真机转正门禁)）；真机体感单位/阈值、切屏帧率、滚歌词续航及锁屏后台 `VirtualDisplay` 音频焦点表现待 `v0.16.0` 覆装佩戴实测后在此回填结论。
+### `SG-7`：无线 ADB + AstroBox 零人工安全侧载闭环 — **已通过（2026-12-16，`v0.17.1`）**
+- 在 Xiaomi 14 + REDMI Watch 6 上完整跑通零人工无线刷表：WSL2 `@miwt/adb` 推包至 `/sdcard/Download/akashic-wrist/` → 单次 `pm disable-user --user 0 com.mi.health` 并等 `[ACL BR/EDR:N LE:N]` 释放 → AstroBox 首页点「重新连接 REDMI Watch 6」→ UIAutomator 驱动「安装快应用 → 浏览 → 下载 → 选中 `.rpk` → 确定」→ 监听 AstroBox `LiveActivity` logcat 至 `100%` 且 `removed successfully`（~20s）→ `finally` 强退 AstroBox、`pm enable com.mi.health` 并拉起，8s 内 `[ACL BR/EDR:Y LE:N]` 无损回连且 Bond 完整。整套状态机与 4 小时冷却锁已固化至 `scripts/auto_sideload_watch.py`。
+
+### `SG-4` / `SG-5` / `SG-6`：`v0.17.1` 体感、3 屏同频帧率与续航实测 — **已装机，待日常佩戴遥测回填**
+- 模拟器 3 屏 5 态与 `92/92` 回归及 `v0.17.1` 无线侧载装机均已通过；待手机切回 Tailscale 在线并在真机打开快应用触发 `POST /debug/telemetry` 采样与日常佩戴观测后，将 `SG-4`/`SG-5`/`SG-6` 实测数据回填本表。
 
 ## 3. MVP 端到端验收清单（TST-001）
 

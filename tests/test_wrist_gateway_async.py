@@ -563,6 +563,15 @@ class WristGatewayAsyncTests(unittest.TestCase):
                         stdout="List of devices attached\n192.168.31.110:32801   device product:houji model:23127PN0CC\n",
                         stderr="",
                     )
+                if args == ["shell", "dumpsys", "power"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="  mWakefulness=Awake\n", stderr="")
+                if args == ["shell", "dumpsys", "bluetooth_manager"]:
+                    return subprocess.CompletedProcess(
+                        args,
+                        0,
+                        stdout="XX:23:AB [ DUAL ] [ACL BR/EDR:N LE:N] REDMI Watch 6 23AB\n",
+                        stderr="",
+                    )
                 if args and args[0] == "shell" and "start" in args:
                     raise RuntimeError("simulated_launch_crash")
                 return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
@@ -572,10 +581,13 @@ class WristGatewayAsyncTests(unittest.TestCase):
                     rpk_path=good_rpk,
                     state_path=state_path,
                     wait_install_sec=0,
+                    reconnect_timeout_sec=0,
                     adb_runner=_fake_adb,
+                    sleep_fn=lambda _s: None,
                 )
 
             self.assertIn(["shell", "am", "force-stop", auto_sideload_watch.ASTROBOX_PKG], calls)
+            self.assertIn(["shell", "pm", "enable", auto_sideload_watch.MI_HEALTH_PKG], calls)
             self.assertTrue(any(auto_sideload_watch.MI_HEALTH_PKG in c and "monkey" in c for c in calls))
 
             # Immediate retry must be blocked by 4-hour Bond cooldown lock
@@ -585,6 +597,136 @@ class WristGatewayAsyncTests(unittest.TestCase):
                     state_path=state_path,
                     dry_run=True,
                 )
+
+    def test_sideload_sg7_uiautomator_happy_path_and_parsers(self) -> None:
+        # Pure parser assertions
+        bt_conn = auto_sideload_watch._parse_watch_bt_status(
+            "  XX:23:AB [ DUAL ] [ACL BR/EDR:Y LE:N] REDMI Watch 6 23AB\n"
+        )
+        self.assertTrue(bt_conn["found"] and bt_conn["acl_connected"] is True)
+        bt_disc = auto_sideload_watch._parse_watch_bt_status(
+            "  XX:23:AB [ DUAL ] [ACL BR/EDR:N LE:N] REDMI Watch 6 23AB\n"
+        )
+        self.assertTrue(bt_disc["found"] and bt_disc["acl_connected"] is False)
+
+        acts = auto_sideload_watch._parse_live_activity_logcat(
+            "\n".join(
+                [
+                    "I LiveActivity: Live activity b87fa7dc-54f3-4af2-859b-6ef691fc8765 created.",
+                    "D LiveActivity: Building notification for activity: b87fa7dc-54f3-4af2-859b-6ef691fc8765, state: {percent=68, progress=0.686}",
+                    "D LiveActivity: Building notification for activity: b87fa7dc-54f3-4af2-859b-6ef691fc8765, state: {percent=100, progress=1}",
+                    "I LiveActivity: Live activity b87fa7dc-54f3-4af2-859b-6ef691fc8765 removed successfully.",
+                ]
+            )
+        )
+        self.assertEqual(acts["b87fa7dc-54f3-4af2-859b-6ef691fc8765"]["max_percent"], 100)
+        self.assertTrue(acts["b87fa7dc-54f3-4af2-859b-6ef691fc8765"]["removed"])
+
+        with tempfile.TemporaryDirectory(prefix="wrist_sl_ok_", dir="/tmp") as td:
+            root = Path(td)
+            good_rpk = root / "com.akashic.wrist.release.0.17.1.rpk"
+            state_path = root / "sideload_state.json"
+            with zipfile.ZipFile(good_rpk, "w") as zf:
+                zf.writestr(
+                    "manifest.json",
+                    json.dumps(
+                        {
+                            "package": "com.akashic.wrist",
+                            "versionName": "0.17.1",
+                            "versionCode": 21,
+                            "packageInfo": {"toolkit": "1.1.4", "component": False},
+                            "config": {"debug": False},
+                        }
+                    ),
+                )
+
+            ui_sequence = [
+                # 1. AstroBox home disconnected
+                '<hierarchy><node text="重新连接 REDMI Watch 6" enabled="true" bounds="[42,945][606,1032]" /></hierarchy>',
+                # 2. AstroBox home connected
+                '<hierarchy><node text="已连接 REDMI Watch 6" enabled="true" bounds="[54,951][552,1026]" /><node text="安装快应用" enabled="true" bounds="[327,1065][588,1275]" /></hierarchy>',
+                # 3. Picker initial screen (最近 tab -> tap 浏览)
+                '<hierarchy><node text="浏览" enabled="true" bounds="[600,369][1155,473]" /></hierarchy>',
+                # 4. Picker 浏览 tab -> tap 下载
+                '<hierarchy><node text="下载" resource-id="com.android.fileexplorer:id/entry_name" enabled="true" bounds="[214,1202][1071,1268]" /></hierarchy>',
+                # 5. Picker 下载 list -> select target RPK
+                '<hierarchy><node text="com.akashic.wrist.release.0.17.1.rpk" enabled="true" bounds="[257,687][999,826]" /></hierarchy>',
+                # 6. Picker selected -> tap 确定
+                '<hierarchy><node text="确定" resource-id="com.android.fileexplorer:id/btnConfirm" enabled="true" bounds="[931,2453][1139,2563]" /></hierarchy>',
+            ]
+            bt_calls = 0
+            ui_idx = 0
+            lc_calls = 0
+            taps: list[tuple[str, str]] = []
+
+            def _happy_adb(_bin: str, _serial: str, args: list[str], *, timeout: int = 20) -> subprocess.CompletedProcess[str]:
+                nonlocal bt_calls, ui_idx, lc_calls
+                if args == ["devices", "-l"]:
+                    return subprocess.CompletedProcess(
+                        args, 0, stdout="List of devices attached\n192.168.31.110:32801   device product:houji\n", stderr=""
+                    )
+                if args == ["shell", "dumpsys", "power"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="  mWakefulness=Awake\n", stderr="")
+                if args == ["shell", "dumpsys", "bluetooth_manager"]:
+                    bt_calls += 1
+                    # 1st call still connected, 2nd released, 3rd (in finally) reconnected!
+                    if bt_calls == 1:
+                        out = "  XX:23:AB [ DUAL ] [ACL BR/EDR:Y LE:N] REDMI Watch 6 23AB\n"
+                    elif bt_calls == 2:
+                        out = "  XX:23:AB [ DUAL ] [ACL BR/EDR:N LE:N] REDMI Watch 6 23AB\n"
+                    else:
+                        out = "  XX:23:AB [ DUAL ] [ACL BR/EDR:Y LE:N] REDMI Watch 6 23AB\n"
+                    return subprocess.CompletedProcess(args, 0, stdout=out, stderr="")
+                if args[:3] == ["shell", "cat", auto_sideload_watch.PHONE_UI_XML]:
+                    xml_out = ui_sequence[min(ui_idx, len(ui_sequence) - 1)]
+                    ui_idx += 1
+                    return subprocess.CompletedProcess(args, 0, stdout=xml_out, stderr="")
+                if args[:3] == ["shell", "input", "tap"]:
+                    taps.append((args[3], args[4]))
+                    return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                if args == ["shell", "pidof", auto_sideload_watch.ASTROBOX_PKG]:
+                    return subprocess.CompletedProcess(args, 0, stdout="12676\n", stderr="")
+                if args and args[0] == "logcat":
+                    lc_calls += 1
+                    if lc_calls == 1:
+                        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                    if lc_calls == 2:
+                        return subprocess.CompletedProcess(
+                            args,
+                            0,
+                            stdout=(
+                                "I LiveActivity: Live activity new-uid-1111 created.\n"
+                                "D LiveActivity: Building notification for activity: new-uid-1111, state: {percent=56, progress=0.56}\n"
+                            ),
+                            stderr="",
+                        )
+                    return subprocess.CompletedProcess(
+                        args,
+                        0,
+                        stdout=(
+                            "I LiveActivity: Live activity new-uid-1111 created.\n"
+                            "D LiveActivity: Building notification for activity: new-uid-1111, state: {percent=100, progress=1}\n"
+                            "I LiveActivity: Live activity new-uid-1111 removed successfully.\n"
+                        ),
+                        stderr="",
+                    )
+                return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
+
+            res = auto_sideload_watch.run_sideload(
+                rpk_path=good_rpk,
+                state_path=state_path,
+                wait_install_sec=20,
+                adb_runner=_happy_adb,
+                sleep_fn=lambda _s: None,
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["status"], "installed_100pct")
+            self.assertTrue(res["bt_reconnected"])
+            # Tapped: reconnect, 安装快应用, 浏览, 下载, rpk, 确定 (6 taps)
+            self.assertEqual(len(taps), 6)
+            self.assertIn("live_activity:100pct(uid=new-uid-)", res["steps"])
+            self.assertIn("reenabled:com.mi.health", res["steps"])
+            self.assertIn("bt_reconnected:True", res["steps"])
 
 
 if __name__ == "__main__":
