@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""Regression tests for non-blocking gateway offloading and state concurrency safety.
+
+Runs purely on the Python standard library (zero external deps, isolated temp dirs,
+zero port binding, zero impact on live akashic-core / workspace files).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import wrist_mind_engine  # noqa: E402
+import wrist_uds_bridge  # noqa: E402
+import wrist_world_engine  # noqa: E402
+
+CST = timezone(timedelta(hours=8))
+
+
+async def _socketpair_streams() -> tuple[
+    tuple[asyncio.StreamReader, asyncio.StreamWriter],
+    tuple[asyncio.StreamReader, asyncio.StreamWriter],
+]:
+    s1, s2 = socket.socketpair()
+    r1, w1 = await asyncio.open_connection(sock=s1)
+    r2, w2 = await asyncio.open_connection(sock=s2)
+    return (r1, w1), (r2, w2)
+
+
+async def _handle_mock_uds(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        data = await asyncio.wait_for(reader.read(4096), timeout=2.0)
+        req_line = data.split(b"\r\n", 1)[0].decode("latin-1", errors="replace")
+        path = req_line.split()[1] if len(req_line.split()) >= 2 else "/"
+        if path == "/healthz":
+            body = b'{"ok":true,"source":"uds"}'
+        elif path == "/pad":
+            body = b'{"ok":true,"proposal":null,"source":"uds"}'
+        else:
+            body = b'{"ok":true}'
+        resp = (
+            b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: application/json\r\n"
+            + f"Content-Length: {len(body)}\r\n".encode("ascii")
+            + b"Connection: close\r\n\r\n"
+            + body
+        )
+        writer.write(resp)
+        await writer.drain()
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+
+async def _bridge_http_request(
+    fx: dict[str, Path],
+    method: str,
+    path: str,
+    *,
+    token: str | None = None,
+    body: dict[str, object] | None = None,
+) -> tuple[int, dict[str, object], float]:
+    t0 = time.perf_counter()
+    (client_r, client_w), (server_r, server_w) = await _socketpair_streams()
+    server_task = asyncio.create_task(
+        wrist_uds_bridge.handle_client(
+            server_r,
+            server_w,
+            socket_path=str(fx["sock_path"]),
+            token_path=fx["token_path"],
+            watch_dir=fx["watch_dir"],
+            mi_health_db=fx["mi_health_db"],
+            pad_state_path=fx["pad_state_path"],
+            actions_path=fx["actions_path"],
+            world_state_path=fx["world_state_path"],
+            ntfy_cfg_path=fx["ntfy_cfg_path"],
+            wrist_cfg_path=fx["wrist_cfg_path"],
+            tts_bin=fx["tts_bin"],
+            tts_cache_dir=fx["tts_cache_dir"],
+        )
+    )
+    try:
+        raw_body = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else b""
+        lines = [
+            f"{method} {path} HTTP/1.1",
+            "Host: localhost",
+            "Connection: close",
+            "X-Wrist-Version: 0.16.0",
+        ]
+        if token is not None:
+            lines.append(f"Authorization: Bearer {token}")
+        if raw_body:
+            lines.append("Content-Type: application/json")
+            lines.append(f"Content-Length: {len(raw_body)}")
+        req = ("\r\n".join(lines) + "\r\n\r\n").encode("ascii") + raw_body
+        client_w.write(req)
+        await client_w.drain()
+        raw_resp = await client_r.read()
+    finally:
+        client_w.close()
+        try:
+            await client_w.wait_closed()
+        except Exception:
+            pass
+        await server_task
+    elapsed = time.perf_counter() - t0
+    head, _, payload_bytes = raw_resp.partition(b"\r\n\r\n")
+    status_line = head.split(b"\r\n", 1)[0].decode("latin-1", errors="replace")
+    status_code = int(status_line.split()[1])
+    payload = json.loads(payload_bytes.decode("utf-8")) if payload_bytes else {}
+    return status_code, payload, elapsed
+
+
+class WristGatewayAsyncTests(unittest.TestCase):
+    def _setup_fixture(self, root: Path) -> dict[str, Path]:
+        watch_dir = root / "watch"
+        data_dir = root / "wrist-local"
+        watch_dir.mkdir(parents=True, exist_ok=True)
+        (watch_dir / "events").mkdir(parents=True, exist_ok=True)
+        (watch_dir / "log").mkdir(parents=True, exist_ok=True)
+        (watch_dir / "journal").mkdir(parents=True, exist_ok=True)
+        data_dir.mkdir(parents=True, exist_ok=True)
+
+        now = datetime.now(CST)
+        today_str = now.strftime("%Y-%m-%d")
+        now_iso = now.isoformat(timespec="seconds")
+
+        token_path = data_dir / "wrist_token"
+        token_path.write_text("test-secret-token-123\n", encoding="utf-8")
+
+        events = [
+            {
+                "id": "e1001",
+                "source": "phone.media",
+                "at": now_iso,
+                "title": "Apple Music [playing] 红豆",
+                "text": "红豆 · 王菲",
+                "state": True,
+            },
+            {
+                "id": "e1002",
+                "source": "ambient-today",
+                "at": now_iso,
+                "title": "合肥小雪 1°C",
+                "text": "小雪 1°C",
+                "state": True,
+            },
+            {
+                "id": "e1003",
+                "source": "local-workspace",
+                "at": now_iso,
+                "title": "更新了 Akashic 笔记",
+                "text": "docs/notes.md",
+            },
+            {
+                "id": "e1004",
+                "source": "phone.delivery",
+                "at": now_iso,
+                "title": "外卖已送达",
+                "text": "美团外卖已送达",
+            },
+        ]
+        (watch_dir / "events" / f"{today_str}.jsonl").write_text(
+            "\n".join(json.dumps(e, ensure_ascii=False) for e in events) + "\n",
+            encoding="utf-8",
+        )
+        (watch_dir / "wrist-questions.json").write_text(
+            json.dumps(
+                {
+                    "questions": [
+                        {
+                            "id": "q_sleep_01",
+                            "tag": "作息猜测",
+                            "mood": "sleepy",
+                            "question": "最近经常一点后才睡是因为项目冲刺吗？",
+                            "context": "观察：连续三天 01:00 后入睡",
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        (watch_dir / "WATCH.md").write_text(
+            "## 叫醒我\n- [到 2026-12-30] 外卖取餐码到了叫我\n\n## 留意\n- 深夜 23:00 后不打扰\n",
+            encoding="utf-8",
+        )
+        (watch_dir / "cases.md").write_text("- 12-15 深夜普通消息一律静音\n", encoding="utf-8")
+        (watch_dir / "journal" / f"{today_str}.md").write_text("- 今日测试记录\n", encoding="utf-8")
+
+        return {
+            "watch_dir": watch_dir,
+            "data_dir": data_dir,
+            "token_path": token_path,
+            "world_state_path": data_dir / "wrist_world_state.json",
+            "mi_health_db": data_dir / "missing_mi_health.sqlite3",
+            "pad_state_path": data_dir / "wrist_pad_state.json",
+            "actions_path": data_dir / "wrist_brief_actions.json",
+            "ntfy_cfg_path": data_dir / "ntfy_config.json",
+            "wrist_cfg_path": data_dir / "wrist_config.json",
+            "tts_bin": data_dir / "edge-tts",
+            "tts_cache_dir": data_dir / "tts_cache",
+            "sock_path": root / "wrist.sock",
+        }
+
+    def test_world_slow_lyrics_does_not_block_pad_or_healthz(self) -> None:
+        async def _run() -> None:
+            with tempfile.TemporaryDirectory(prefix="wrist_gw_", dir="/tmp") as td:
+                fx = self._setup_fixture(Path(td))
+                uds_tasks: list[asyncio.Task[None]] = []
+
+                async def _fake_open_unix_connection(_path: str) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+                    (bridge_r, bridge_w), (uds_r, uds_w) = await _socketpair_streams()
+                    uds_tasks.append(asyncio.create_task(_handle_mock_uds(uds_r, uds_w)))
+                    return bridge_r, bridge_w
+
+                def _slow_lyrics(*_args: object, **_kwargs: object) -> dict[str, object]:
+                    time.sleep(0.55)
+                    return {
+                        "track": "红豆",
+                        "artist": "王菲",
+                        "source": "mock",
+                        "elapsed_ms": 0,
+                        "lines": [[0, "还没好好的感受"]],
+                    }
+
+                with (
+                    mock.patch.object(asyncio, "open_unix_connection", side_effect=_fake_open_unix_connection),
+                    mock.patch.object(wrist_world_engine, "get_synced_lyrics_window", side_effect=_slow_lyrics),
+                ):
+                    world_task = asyncio.create_task(
+                        _bridge_http_request(fx, "GET", "/world", token="test-secret-token-123")
+                    )
+                    await asyncio.sleep(0.05)
+
+                    pad_status, pad_body, pad_elapsed = await _bridge_http_request(
+                        fx, "GET", "/pad", token="test-secret-token-123"
+                    )
+                    hz_status, hz_body, hz_elapsed = await _bridge_http_request(fx, "GET", "/healthz")
+                    mind_status, mind_body, mind_elapsed = await _bridge_http_request(
+                        fx, "GET", "/mind", token="test-secret-token-123"
+                    )
+                    world_status, world_body, world_elapsed = await world_task
+                    if uds_tasks:
+                        await asyncio.gather(*uds_tasks)
+
+                self.assertEqual(pad_status, 200)
+                self.assertEqual(pad_body.get("source"), "uds")
+                self.assertLess(pad_elapsed, 0.25, f"/pad was blocked by /world: {pad_elapsed:.3f}s")
+
+                self.assertEqual(hz_status, 200)
+                self.assertEqual(hz_body.get("source"), "uds")
+                self.assertLess(hz_elapsed, 0.25, f"/healthz was blocked by /world: {hz_elapsed:.3f}s")
+
+                self.assertEqual(mind_status, 200)
+                self.assertIn("qa", mind_body)
+                self.assertLess(mind_elapsed, 0.25, f"/mind was blocked by /world: {mind_elapsed:.3f}s")
+
+                self.assertEqual(world_status, 200)
+                self.assertGreaterEqual(world_elapsed, 0.5)
+                self.assertEqual(world_body["activity"]["mode"], "music")
+                self.assertEqual(world_body["lyrics"]["source"], "mock")
+
+        asyncio.run(_run())
+
+    def test_concurrent_passive_badge_and_stardust_writes_preserve_all_updates(self) -> None:
+        async def _run() -> None:
+            with tempfile.TemporaryDirectory(prefix="wrist_gw_", dir="/tmp") as td:
+                fx = self._setup_fixture(Path(td))
+                orig_unlock = wrist_world_engine._unlock_passive_badges_atomic
+
+                def _delayed_unlock(state_path: Path, badge_ids: list[str], now_ts: int) -> list[str]:
+                    time.sleep(0.12)
+                    return orig_unlock(state_path, badge_ids, now_ts)
+
+                with (
+                    mock.patch.object(wrist_world_engine, "get_synced_lyrics_window", return_value=None),
+                    mock.patch.object(wrist_world_engine, "_unlock_passive_badges_atomic", side_effect=_delayed_unlock),
+                ):
+                    world_coro = asyncio.to_thread(
+                        wrist_world_engine.build_world_payload,
+                        watch_dir=fx["watch_dir"],
+                        mi_health_db=fx["mi_health_db"],
+                        world_state_path=fx["world_state_path"],
+                    )
+                    c1 = wrist_world_engine.collect_world_orb(
+                        watch_dir=fx["watch_dir"],
+                        world_state_path=fx["world_state_path"],
+                        event_id="e1003",
+                    )
+                    c2 = wrist_world_engine.collect_world_orb(
+                        watch_dir=fx["watch_dir"],
+                        world_state_path=fx["world_state_path"],
+                        event_id="e1004",
+                    )
+                    a1 = wrist_world_engine.award_review_stardust(
+                        world_state_path=fx["world_state_path"],
+                        reward=5,
+                    )
+                    _w, r1, r2, _a = await asyncio.gather(world_coro, c1, c2, a1)
+
+                expected_stardust = int(r1["reward"]) + int(r2["reward"]) + 5
+                saved = json.loads(fx["world_state_path"].read_text(encoding="utf-8"))
+                self.assertEqual(saved["stardust_total"], expected_stardust)
+                self.assertIn("e1003", saved["collected_event_ids"])
+                self.assertIn("e1004", saved["collected_event_ids"])
+                self.assertIn("music_lover", saved["unlocked_badges"])
+                self.assertIn("first_snow", saved["unlocked_badges"])
+
+        asyncio.run(_run())
+
+    def test_qa_answer_idempotency_auth_and_mind_schema(self) -> None:
+        async def _run() -> None:
+            with tempfile.TemporaryDirectory(prefix="wrist_gw_", dir="/tmp") as td:
+                fx = self._setup_fixture(Path(td))
+                s_unauth, _, _ = await _bridge_http_request(fx, "GET", "/mind", token="wrong-token")
+                self.assertEqual(s_unauth, 401)
+                s_missing, _, _ = await _bridge_http_request(fx, "GET", "/world")
+                self.assertEqual(s_missing, 401)
+
+                s_mind, mind, _ = await _bridge_http_request(fx, "GET", "/mind", token="test-secret-token-123")
+                self.assertEqual(s_mind, 200)
+                self.assertEqual(mind["qa"]["pending_count"], 1)
+                self.assertEqual(mind["qa"]["questions"][0]["id"], "q_sleep_01")
+                self.assertIn("memory", mind)
+                self.assertIn("funnel", mind)
+                self.assertIn("decisions", mind)
+
+                s_a1, a1, _ = await _bridge_http_request(
+                    fx,
+                    "POST",
+                    "/qa/answer",
+                    token="test-secret-token-123",
+                    body={"question_id": "q_sleep_01", "answer": "yes", "request_id": "req-1"},
+                )
+                self.assertEqual(s_a1, 200)
+                self.assertTrue(a1["ok"])
+                self.assertFalse(a1["duplicate"])
+                self.assertEqual(a1["stardust_total"], 5)
+
+                s_a2, a2, _ = await _bridge_http_request(
+                    fx,
+                    "POST",
+                    "/qa/answer",
+                    token="test-secret-token-123",
+                    body={"question_id": "q_sleep_01", "answer": "no", "request_id": "req-2"},
+                )
+                self.assertEqual(s_a2, 200)
+                self.assertTrue(a2["ok"])
+                self.assertTrue(a2["duplicate"])
+                self.assertNotIn("stardust_total", a2)
+
+                saved = json.loads(fx["world_state_path"].read_text(encoding="utf-8"))
+                self.assertEqual(saved["stardust_total"], 5)
+
+                s_mind2, mind2, _ = await _bridge_http_request(fx, "GET", "/mind", token="test-secret-token-123")
+                self.assertEqual(s_mind2, 200)
+                self.assertEqual(mind2["qa"]["pending_count"], 0)
+                self.assertEqual(mind2["qa"]["answered_total"], 1)
+
+        asyncio.run(_run())
+
+    def test_multi_event_loop_lock_safety(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="wrist_gw_", dir="/tmp") as td:
+            fx = self._setup_fixture(Path(td))
+            r1 = asyncio.run(
+                wrist_mind_engine.record_qa_answer(
+                    watch_dir=fx["watch_dir"],
+                    question_id="q_sleep_01",
+                    answer="unsure",
+                )
+            )
+            r2 = asyncio.run(
+                wrist_world_engine.award_review_stardust(
+                    world_state_path=fx["world_state_path"],
+                    reward=5,
+                )
+            )
+            self.assertTrue(r1["ok"])
+            self.assertEqual(r2["stardust_total"], 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

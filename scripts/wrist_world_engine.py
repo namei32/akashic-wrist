@@ -20,8 +20,10 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import threading
 import time
 from typing import Any
+import weakref
 
 from wrist_brief_service import (
     CST,
@@ -38,7 +40,17 @@ from wrist_lyrics_engine import get_synced_lyrics_window
 
 logger = logging.getLogger("wrist_world_engine")
 
-WORLD_STATE_LOCK = asyncio.Lock()
+_WORLD_STATE_IO_LOCK = threading.Lock()
+_WORLD_STATE_LOOP_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
+def _world_state_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _WORLD_STATE_LOOP_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _WORLD_STATE_LOOP_LOCKS[loop] = lock
+    return lock
 
 DEFAULT_PHONE_USE_DB = Path("/home/namei/.akashic/workspace/plugin-data/phone-use-release/events.sqlite3")
 
@@ -949,6 +961,22 @@ def _maybe_unlock_passive_badges(
     return changed
 
 
+def _unlock_passive_badges_atomic(state_path: Path, badge_ids: list[str], now_ts: int) -> list[str]:
+    """在线程锁内重载最新状态并仅合并新增被动徽章，防止覆盖并发星砂或星砂球收集记录。"""
+    with _WORLD_STATE_IO_LOCK:
+        latest = _load_world_state_safe(state_path)
+        unlocked = list(latest.get("unlocked_badges") or [])
+        changed = False
+        for bid in badge_ids:
+            if bid not in unlocked:
+                unlocked.append(bid)
+                changed = True
+        if changed:
+            latest["unlocked_badges"] = unlocked
+            _save_world_state_atomic(state_path, latest, now_ts)
+        return unlocked
+
+
 def _supports_v015_sprites(client_version: str) -> bool:
     """未传版本号（测试/新端）默认启用 v0.15 立绘；旧版端侧（< 0.15.0）平滑映射回既有立绘防退化。"""
     v = (client_version or "").strip().lstrip("vV")
@@ -1010,9 +1038,11 @@ def build_world_payload(
                 activity["motion"] = "soft"
     orbs = _extract_orbs(events, state, cur, max_orbs=3)
 
+    prev_badges = set(state.get("unlocked_badges") or [])
     if _maybe_unlock_passive_badges(state, env, activity, cur):
+        added_badges = [b for b in (state.get("unlocked_badges") or []) if b not in prev_badges]
         try:
-            _save_world_state_atomic(world_state_path, state, now_ts)
+            state["unlocked_badges"] = _unlock_passive_badges_atomic(world_state_path, added_badges, now_ts)
         except Exception:
             pass
 
@@ -1100,22 +1130,16 @@ def build_world_payload(
     return payload
 
 
-async def collect_world_orb(
+def _collect_world_orb_sync(
     *,
     watch_dir: Path,
     world_state_path: Path,
-    event_id: str,
-    now: datetime | None = None,
+    eid: str,
+    cur: datetime,
 ) -> dict[str, Any]:
-    """严格幂等地收集一枚人生星砂球。"""
-    cur = now or now_cst()
     now_ts = int(cur.timestamp())
     today_str = cur.strftime("%Y-%m-%d")
-    eid = str(event_id or "").strip()[:32]
-    if not eid:
-        return {"ok": False, "error": "missing_event_id", "ack_line": "无效的星砂编号"}
-
-    async with WORLD_STATE_LOCK:
+    with _WORLD_STATE_IO_LOCK:
         state = _load_world_state_safe(world_state_path)
         collected = state["collected_event_ids"]
         stardust_before = int(state.get("stardust_total") or 0)
@@ -1182,19 +1206,38 @@ async def collect_world_orb(
         }
 
 
-async def record_world_wake(
+async def collect_world_orb(
     *,
+    watch_dir: Path,
     world_state_path: Path,
-    method: str,
+    event_id: str,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """记录体感甩腕 / 擦雾唤醒：清雾 45 分钟，满足 30 分钟冷却则奖励 +10 星砂。"""
+    """严格幂等地收集一枚人生星砂球。"""
     cur = now or now_cst()
+    eid = str(event_id or "").strip()[:32]
+    if not eid:
+        return {"ok": False, "error": "missing_event_id", "ack_line": "无效的星砂编号"}
+
+    async with _world_state_lock():
+        return await asyncio.to_thread(
+            _collect_world_orb_sync,
+            watch_dir=watch_dir,
+            world_state_path=world_state_path,
+            eid=eid,
+            cur=cur,
+        )
+
+
+def _record_world_wake_sync(
+    *,
+    world_state_path: Path,
+    clean_method: str,
+    cur: datetime,
+) -> dict[str, Any]:
     now_ts = int(cur.timestamp())
     today_str = cur.strftime("%Y-%m-%d")
-    clean_method = "shake" if str(method or "").strip().lower() == "shake" else "rub_tap"
-
-    async with WORLD_STATE_LOCK:
+    with _WORLD_STATE_IO_LOCK:
         state = _load_world_state_safe(world_state_path)
         last_reward_ts = int(state.get("last_wake_reward_ts") or 0)
         reward = 10 if (now_ts - last_reward_ts) >= WAKE_REWARD_COOLDOWN_SECONDS else 0
@@ -1229,17 +1272,34 @@ async def record_world_wake(
         }
 
 
-async def award_review_stardust(
+async def record_world_wake(
     *,
     world_state_path: Path,
-    reward: int = 5,
+    method: str,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """第 3/4 屏共学打分后联动增加星砂与今日共学次数。"""
+    """记录体感甩腕 / 擦雾唤醒：清雾 45 分钟，满足 30 分钟冷却则奖励 +10 星砂。"""
     cur = now or now_cst()
+    clean_method = "shake" if str(method or "").strip().lower() == "shake" else "rub_tap"
+
+    async with _world_state_lock():
+        return await asyncio.to_thread(
+            _record_world_wake_sync,
+            world_state_path=world_state_path,
+            clean_method=clean_method,
+            cur=cur,
+        )
+
+
+def _award_review_stardust_sync(
+    *,
+    world_state_path: Path,
+    reward: int,
+    cur: datetime,
+) -> dict[str, Any]:
     now_ts = int(cur.timestamp())
     today_str = cur.strftime("%Y-%m-%d")
-    async with WORLD_STATE_LOCK:
+    with _WORLD_STATE_IO_LOCK:
         state = _load_world_state_safe(world_state_path)
         state["stardust_total"] = int(state.get("stardust_total") or 0) + max(0, int(reward))
         day_bucket = state["daily_stats"].setdefault(today_str, {"craft": 0, "collected": 0, "wakes": 0, "reviews": 0})
@@ -1253,3 +1313,20 @@ async def award_review_stardust(
             "bond_title": title,
             "next_level_stardust": nxt,
         }
+
+
+async def award_review_stardust(
+    *,
+    world_state_path: Path,
+    reward: int = 5,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """第 2/3/4 屏问答或共学打分后联动增加星砂与今日次数。"""
+    cur = now or now_cst()
+    async with _world_state_lock():
+        return await asyncio.to_thread(
+            _award_review_stardust_sync,
+            world_state_path=world_state_path,
+            reward=reward,
+            cur=cur,
+        )

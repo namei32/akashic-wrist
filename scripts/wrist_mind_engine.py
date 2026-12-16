@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 from typing import Any
+import weakref
 
 from wrist_brief_service import (
     CST,
@@ -43,7 +44,16 @@ ACTION_META: dict[str, tuple[str, str]] = {
     "log": ("已挡噪", "log"),
 }
 
-QA_ANSWERS_LOCK = asyncio.Lock()
+_QA_ANSWERS_LOOP_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
+def _qa_answers_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _QA_ANSWERS_LOOP_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _QA_ANSWERS_LOOP_LOCKS[loop] = lock
+    return lock
 
 QA_ANSWER_LABELS: dict[str, tuple[str, str]] = {
     "yes": ("是的", "好耶记下啦 +5★，今晚写进记忆~"),
@@ -566,6 +576,87 @@ def _read_pending_questions(
     return out
 
 
+def _record_qa_answer_sync(
+    *,
+    watch_dir: Path,
+    qid: str,
+    ans: str,
+    question: str,
+    tag: str,
+    context: str,
+    request_id: str,
+    cur: datetime,
+) -> dict[str, Any]:
+    today_str = cur.strftime("%Y-%m-%d")
+    answer_zh, ack_line = QA_ANSWER_LABELS[ans]
+
+    answered_ids, answered_today, answered_total = _load_qa_answers_stats(watch_dir, today_str)
+    if qid in answered_ids:
+        return {
+            "ok": True,
+            "duplicate": True,
+            "question_id": qid,
+            "answer": ans,
+            "answered_today": answered_today,
+            "answered_total": answered_total,
+            "ack_line": ack_line,
+        }
+
+    # Enrich question text/tag/context from wrist-questions.json if omitted by thin watch request
+    q_txt = _sanitize_vela_text(question)
+    tag_txt = _sanitize_vela_text(tag)
+    ctx_txt = _sanitize_vela_text(context)
+    qpath = watch_dir / "wrist-questions.json"
+    if (not q_txt or not tag_txt) and qpath.exists():
+        try:
+            q_obj = json.loads(qpath.read_text(encoding="utf-8", errors="replace"))
+            q_items = q_obj.get("questions", []) if isinstance(q_obj, dict) else q_obj
+            if isinstance(q_items, list):
+                for it in q_items:
+                    if isinstance(it, dict) and str(it.get("id") or "").strip() == qid:
+                        if not q_txt:
+                            q_txt = _sanitize_vela_text(str(it.get("question") or ""))
+                        if not tag_txt:
+                            tag_txt = _sanitize_vela_text(str(it.get("tag") or ""))
+                        if not ctx_txt:
+                            ctx_txt = _sanitize_vela_text(str(it.get("context") or ""))
+                        break
+        except Exception:
+            pass
+
+    record: dict[str, Any] = {
+        "ts": int(cur.timestamp()),
+        "at": cur.isoformat(timespec="seconds"),
+        "question_id": qid,
+        "tag": _clip_display(tag_txt or "小好奇", 20, ellipsis=""),
+        "question": _clip_display(q_txt or qid, 140),
+        "answer": ans,
+        "answer_zh": answer_zh,
+        "channel": "redmi_watch_6",
+    }
+    if ctx_txt:
+        record["context"] = _clip_display(ctx_txt, 80)
+    if request_id:
+        record["request_id"] = str(request_id).strip()[:48]
+
+    apath = watch_dir / "wrist-answers.jsonl"
+    apath.parent.mkdir(parents=True, exist_ok=True)
+    with open(apath, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+
+    return {
+        "ok": True,
+        "duplicate": False,
+        "question_id": qid,
+        "answer": ans,
+        "answered_today": answered_today + 1,
+        "answered_total": answered_total + 1,
+        "ack_line": ack_line,
+    }
+
+
 async def record_qa_answer(
     *,
     watch_dir: Path,
@@ -579,80 +670,23 @@ async def record_qa_answer(
 ) -> dict[str, Any]:
     """将用户在手表第 2 屏回答的 yes/no/unsure 幂等追加至 watch/wrist-answers.jsonl，供夜间复盘与 Dream 吸收。"""
     cur = now or now_cst()
-    today_str = cur.strftime("%Y-%m-%d")
     qid = str(question_id or "").strip()[:36]
     ans = str(answer or "").strip().lower()
     if not qid or ans not in QA_ANSWER_LABELS:
         return {"ok": False, "error": "invalid_qa_answer", "ack_line": "无效的回答选项"}
 
-    answer_zh, ack_line = QA_ANSWER_LABELS[ans]
-
-    async with QA_ANSWERS_LOCK:
-        answered_ids, answered_today, answered_total = _load_qa_answers_stats(watch_dir, today_str)
-        if qid in answered_ids:
-            return {
-                "ok": True,
-                "duplicate": True,
-                "question_id": qid,
-                "answer": ans,
-                "answered_today": answered_today,
-                "answered_total": answered_total,
-                "ack_line": ack_line,
-            }
-
-        # Enrich question text/tag/context from wrist-questions.json if omitted by thin watch request
-        q_txt = _sanitize_vela_text(question)
-        tag_txt = _sanitize_vela_text(tag)
-        ctx_txt = _sanitize_vela_text(context)
-        qpath = watch_dir / "wrist-questions.json"
-        if (not q_txt or not tag_txt) and qpath.exists():
-            try:
-                q_obj = json.loads(qpath.read_text(encoding="utf-8", errors="replace"))
-                q_items = q_obj.get("questions", []) if isinstance(q_obj, dict) else q_obj
-                if isinstance(q_items, list):
-                    for it in q_items:
-                        if isinstance(it, dict) and str(it.get("id") or "").strip() == qid:
-                            if not q_txt:
-                                q_txt = _sanitize_vela_text(str(it.get("question") or ""))
-                            if not tag_txt:
-                                tag_txt = _sanitize_vela_text(str(it.get("tag") or ""))
-                            if not ctx_txt:
-                                ctx_txt = _sanitize_vela_text(str(it.get("context") or ""))
-                            break
-            except Exception:
-                pass
-
-        record: dict[str, Any] = {
-            "ts": int(cur.timestamp()),
-            "at": cur.isoformat(timespec="seconds"),
-            "question_id": qid,
-            "tag": _clip_display(tag_txt or "小好奇", 20, ellipsis=""),
-            "question": _clip_display(q_txt or qid, 140),
-            "answer": ans,
-            "answer_zh": answer_zh,
-            "channel": "redmi_watch_6",
-        }
-        if ctx_txt:
-            record["context"] = _clip_display(ctx_txt, 80)
-        if request_id:
-            record["request_id"] = str(request_id).strip()[:48]
-
-        apath = watch_dir / "wrist-answers.jsonl"
-        apath.parent.mkdir(parents=True, exist_ok=True)
-        with open(apath, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-
-        return {
-            "ok": True,
-            "duplicate": False,
-            "question_id": qid,
-            "answer": ans,
-            "answered_today": answered_today + 1,
-            "answered_total": answered_total + 1,
-            "ack_line": ack_line,
-        }
+    async with _qa_answers_lock():
+        return await asyncio.to_thread(
+            _record_qa_answer_sync,
+            watch_dir=watch_dir,
+            qid=qid,
+            ans=ans,
+            question=question,
+            tag=tag,
+            context=context,
+            request_id=request_id,
+            cur=cur,
+        )
 
 
 def _build_taste_line(watch_dir: Path, places: list[str]) -> str:

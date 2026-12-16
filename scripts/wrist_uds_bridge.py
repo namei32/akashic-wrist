@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""轻量宿主转发器 + 随身情报/值班哨兵边缘网关：
+"""轻量宿主转发器 + 赛博共生体 / 值班哨兵边缘网关：
 - `/healthz`、`/pad`、`/sprite`、`/decide` 100% 原样透传至 `/home/namei/.akashic/workspace/runtime/wrist.sock`；
-- `/brief`、`/brief/audio`、`/brief/action`、`/sentinel`、`/sentinel/audio`、`/sentinel/review` 严格校验 `wrist_token` Bearer 鉴权后，提供只读真实体征与值班哨兵状态聚合、中文神经网络语音 MP3 播报，以及腕上 2 秒判例打分写入。
+- `/world`、`/world/collect`、`/world/wake`、`/mind`、`/qa/answer` 以及兼容旧包的 `/brief*`、`/sentinel*` 严格校验 `wrist_token` Bearer 鉴权；
+- 所有同步磁盘/SQLite/歌词读取均经 `asyncio.to_thread` 下沉至工作线程，避免阻塞事件循环影响并发拍板透传。
 """
 
 from __future__ import annotations
@@ -117,12 +118,13 @@ async def _handle_local_brief_request(
     tts_bin: Path,
     tts_cache_dir: Path,
 ) -> bytes:
-    expected = _read_expected_token(token_path)
+    expected = await asyncio.to_thread(_read_expected_token, token_path)
     if not verify_bearer_token(headers.get("authorization"), expected):
         return _json_response(401, "Unauthorized", {"ok": False, "error": "unauthorized"})
 
     if method == "GET" and path == "/brief":
-        payload = build_brief_payload(
+        payload = await asyncio.to_thread(
+            build_brief_payload,
             mi_health_db=mi_health_db,
             pad_state_path=pad_state_path,
             actions_path=actions_path,
@@ -130,7 +132,8 @@ async def _handle_local_brief_request(
         return _json_response(200, "OK", payload)
 
     if method == "GET" and path == "/brief/audio":
-        payload = build_brief_payload(
+        payload = await asyncio.to_thread(
+            build_brief_payload,
             mi_health_db=mi_health_db,
             pad_state_path=pad_state_path,
             actions_path=actions_path,
@@ -143,7 +146,7 @@ async def _handle_local_brief_request(
                 tts_bin=tts_bin,
                 wrist_config_path=wrist_cfg_path,
             )
-            audio_bytes = mp3_path.read_bytes()
+            audio_bytes = await asyncio.to_thread(mp3_path.read_bytes)
             return _build_http_response(200, "OK", "audio/mpeg", audio_bytes)
         except Exception as exc:
             logger.warning("wrist_brief.tts_failed err=%s", exc)
@@ -169,7 +172,8 @@ async def _handle_local_brief_request(
         return _json_response(200, "OK", result)
 
     if method == "GET" and path == "/sentinel":
-        payload = build_sentinel_payload(
+        payload = await asyncio.to_thread(
+            build_sentinel_payload,
             watch_dir=watch_dir,
             mi_health_db=mi_health_db,
             pad_state_path=pad_state_path,
@@ -178,7 +182,8 @@ async def _handle_local_brief_request(
         return _json_response(200, "OK", payload)
 
     if method == "GET" and path == "/sentinel/audio":
-        payload = build_sentinel_payload(
+        payload = await asyncio.to_thread(
+            build_sentinel_payload,
             watch_dir=watch_dir,
             mi_health_db=mi_health_db,
             pad_state_path=pad_state_path,
@@ -192,7 +197,7 @@ async def _handle_local_brief_request(
                 tts_bin=tts_bin,
                 wrist_config_path=wrist_cfg_path,
             )
-            audio_bytes = mp3_path.read_bytes()
+            audio_bytes = await asyncio.to_thread(mp3_path.read_bytes)
             return _build_http_response(200, "OK", "audio/mpeg", audio_bytes)
         except Exception as exc:
             logger.warning("wrist_sentinel.tts_failed err=%s", exc)
@@ -223,7 +228,8 @@ async def _handle_local_brief_request(
         return _json_response(status, reason, result)
 
     if method == "GET" and path == "/world":
-        payload = build_world_payload(
+        payload = await asyncio.to_thread(
+            build_world_payload,
             watch_dir=watch_dir,
             mi_health_db=mi_health_db,
             world_state_path=world_state_path,
@@ -261,7 +267,7 @@ async def _handle_local_brief_request(
         return _json_response(200, "OK", result)
 
     if method == "GET" and path == "/mind":
-        payload = build_mind_payload(watch_dir=watch_dir)
+        payload = await asyncio.to_thread(build_mind_payload, watch_dir=watch_dir)
         return _json_response(200, "OK", payload)
 
     if method == "POST" and path == "/qa/answer":
@@ -460,7 +466,7 @@ async def run_server(args: argparse.Namespace) -> None:
         reuse_address=True,
     )
     logger.info(
-        "Listening on tcp://%s:%d -> unix://%s (+ /world, /mind, /sentinel)",
+        "Listening on tcp://%s:%d -> unix://%s (+ /world, /mind, /qa/answer, /sentinel)",
         args.bind,
         args.port,
         args.socket,

@@ -190,7 +190,7 @@ def _save_disk_cache(cache_dir: Path, key: str, payload: dict[str, Any]) -> None
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
         fp = cache_dir / f"{key}.json"
-        tmp = cache_dir / f"{key}.tmp"
+        tmp = cache_dir / f"{key}.{os.getpid()}.{threading.get_ident()}.tmp"
         tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, fp)
     except Exception as exc:

@@ -487,10 +487,13 @@ async def handle_brief_action(
     act = str(action_id or "").strip()
 
     if act == "stretch_ack":
-        state = _load_json_readonly(actions_path)
-        state["last_stretch_ack_ts"] = now_ts
-        state["stretch_ack_count"] = int(state.get("stretch_ack_count") or 0) + 1
-        _atomic_write_json(actions_path, state)
+        def _save_stretch() -> None:
+            state = _load_json_readonly(actions_path)
+            state["last_stretch_ack_ts"] = now_ts
+            state["stretch_ack_count"] = int(state.get("stretch_ack_count") or 0) + 1
+            _atomic_write_json(actions_path, state)
+
+        await asyncio.to_thread(_save_stretch)
         return {
             "ok": True,
             "action": act,
@@ -499,7 +502,8 @@ async def handle_brief_action(
         }
 
     if act == "push_vitals_card":
-        brief = build_brief_payload(
+        brief = await asyncio.to_thread(
+            build_brief_payload,
             mi_health_db=mi_health_db,
             pad_state_path=pad_state_path,
             actions_path=actions_path,
@@ -909,7 +913,6 @@ async def record_sentinel_review(
     clean_src = clip_text(source or "watch", 28)
     clean_title = clip_text(title or eid, 48)
     reviews_path = watch_dir / "wrist-reviews.jsonl"
-    reviews_path.parent.mkdir(parents=True, exist_ok=True)
 
     record = {
         "ts": int(cur.timestamp()),
@@ -921,10 +924,16 @@ async def record_sentinel_review(
         "verdict_zh": verdict_zh,
         "channel": "redmi_watch_6",
     }
-    with open(reviews_path, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    def _append_review() -> int:
+        reviews_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(reviews_path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        _, count = _load_reviewed_ids(reviews_path, cur.strftime("%Y-%m-%d"))
+        return count
+
+    reviewed_today = await asyncio.to_thread(_append_review)
 
     if ver == "dig" and ntfy_cfg_path is not None:
         _ = await _send_ntfy_summary(
@@ -933,7 +942,6 @@ async def record_sentinel_review(
             f"[{eid}] {clean_title}",
         )
 
-    _, reviewed_today = _load_reviewed_ids(reviews_path, cur.strftime("%Y-%m-%d"))
     return {
         "ok": True,
         "event_id": eid,
