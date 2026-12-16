@@ -210,11 +210,12 @@
            第 2 屏：啾啾想懂你（零打字 Yes / 不清楚 / No 生活好奇问答）
            ====================================================== -->
       <div class="page-slide slide-qa">
+        <image class="full-layer" src="/common/img/bg_sub_nebula.png"></image>
 
         <div class="sub-header">
           <text class="sub-title">啾啾想懂你</text>
           <div class="fresh-pill" onclick="onRefreshAll">
-            <div class="fresh-dot" style="background-color: {{hasQaCard ? '#c084fc' : '#34d399'}};"></div>
+            <div class="fresh-dot" style="background-color: {{hasQaCard ? '#f0abfc' : '#6ee7b7'}};"></div>
             <text class="fresh-txt">{{qaQueueBadge}}</text>
           </div>
         </div>
@@ -226,7 +227,7 @@
             <div class="qa-meta-top">
               <div
                 class="qa-tag-pill"
-                style="background-color: {{curQaToneBg}}; border-color: {{curQaToneColor}};"
+                style="background-color: {{curQaToneBg}}; border-color: {{curQaToneBorder}};"
               >
                 <text class="qa-tag-txt" style="color: {{curQaToneColor}};">{{curQaTag}}</text>
               </div>
@@ -275,14 +276,15 @@
       </div>
 
       <!-- ======================================================
-           第 3 屏：她眼中的你（纯深空紫底色，认知成长记忆馆）
+           第 3 屏：她眼中的你（暮光星云底图，认知成长记忆馆）
            ====================================================== -->
       <div class="page-slide slide-memory">
+        <image class="full-layer" src="/common/img/bg_sub_nebula.png"></image>
 
         <div class="sub-header">
           <text class="sub-title">她眼中的你</text>
           <div class="fresh-pill" onclick="onRefreshAll">
-            <div class="mood-dot" style="background-color: #c084fc;"></div>
+            <div class="mood-dot" style="background-color: #f0abfc;"></div>
             <text class="fresh-txt">相识第 {{daysTogether}} 天</text>
           </div>
         </div>
@@ -368,7 +370,7 @@ import vibrator from '@system.vibrator'
 import { API_BASE, WRIST_TOKEN } from '../../common/local_secret'
 
 const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-const WRIST_VER = '0.16.0'
+const WRIST_VER = '0.17.0'
 const AWAKE_NORMAL_MS = 120000
 const AWAKE_MUSIC_MS = 300000
 const CACHE_KEY = 'akashic_pad_cache_v1'
@@ -580,8 +582,9 @@ export default {
     qaQueueBadge: '待同步',
     curQaId: '',
     curQaTag: '小好奇',
-    curQaToneColor: '#c4b5fd',
-    curQaToneBg: 'rgba(167, 139, 250, 0.16)',
+    curQaToneColor: '#fce7f3',
+    curQaToneBg: 'rgba(244, 114, 182, 0.34)',
+    curQaToneBorder: 'rgba(251, 207, 232, 0.68)',
     curQaAvatarSrc: '/common/img/qa_shy.png',
     curQaProgress: '1 / 1',
     curQaContext: '想一点点更懂你的日常偏好~',
@@ -1455,10 +1458,10 @@ export default {
   },
 
   qaToneStyle(tone) {
-    if (tone === 'food') return { color: '#fdba74', bg: 'rgba(251, 146, 60, 0.16)' }
-    if (tone === 'rest') return { color: '#a5b4fc', bg: 'rgba(129, 140, 248, 0.18)' }
-    if (tone === 'ai') return { color: '#e9d5ff', bg: 'rgba(192, 132, 252, 0.18)' }
-    return { color: '#f9a8d4', bg: 'rgba(244, 114, 182, 0.16)' }
+    if (tone === 'food') return { color: '#fef08a', bg: 'rgba(251, 146, 60, 0.34)', border: 'rgba(253, 224, 71, 0.68)' }
+    if (tone === 'rest') return { color: '#e0f2fe', bg: 'rgba(56, 189, 248, 0.32)', border: 'rgba(186, 230, 253, 0.68)' }
+    if (tone === 'ai') return { color: '#faf5ff', bg: 'rgba(192, 132, 252, 0.36)', border: 'rgba(233, 213, 255, 0.70)' }
+    return { color: '#fce7f3', bg: 'rgba(244, 114, 182, 0.34)', border: 'rgba(251, 207, 232, 0.68)' }
   },
 
   syncCurrentQaCard() {
@@ -1475,6 +1478,7 @@ export default {
       this.curQaTag = String(c.tag || '小好奇')
       this.curQaToneColor = ts.color
       this.curQaToneBg = ts.bg
+      this.curQaToneBorder = ts.border
       this.curQaAvatarSrc = QA_AVATAR_MAP[moodKey] || '/common/img/qa_shy.png'
       this.curQaProgress = curNum + ' / ' + total
       this.curQaContext = String(c.context || '想一点点更懂你的日常偏好~')
@@ -2077,7 +2081,7 @@ export default {
   position: relative;
   width: 432px;
   height: 514px;
-  background-color: #040409;
+  background-color: #221c56;
 }
 
 .pager {
@@ -2092,11 +2096,11 @@ export default {
   position: relative;
   width: 432px;
   height: 514px;
-  background-color: #040409;
+  background-color: #221c56;
 }
 
-.slide-qa { background-color: #070616; }
-.slide-memory { background-color: #090619; }
+.slide-qa { background-color: #261e5e; }
+.slide-memory { background-color: #261e5e; }
 
 .full-layer {
   position: absolute;
@@ -2122,7 +2126,7 @@ export default {
   width: 5px;
   height: 5px;
   border-radius: 3px;
-  background-color: rgba(226, 214, 255, 0.28);
+  background-color: rgba(246, 238, 255, 0.40);
   margin-left: 4px;
   margin-right: 4px;
 }
@@ -2131,7 +2135,7 @@ export default {
   width: 16px;
   height: 5px;
   border-radius: 3px;
-  background-color: #c4b5fd;
+  background-color: #f5d0fe;
   margin-left: 4px;
   margin-right: 4px;
 }
@@ -2229,7 +2233,7 @@ export default {
 
 .tm-batt { flex-direction: row; align-items: center; }
 .tm-dot { width: 6px; height: 6px; border-radius: 3px; background-color: #6ee7b7; margin-right: 6px; }
-.tm-batt-txt { font-size: 14px; font-weight: bold; color: rgba(235, 230, 255, 0.78); }
+.tm-batt-txt { font-size: 14px; font-weight: bold; color: rgba(250, 246, 255, 0.94); }
 
 @keyframes dotPulse {
   0% { opacity: 0.45; }
@@ -2245,9 +2249,9 @@ export default {
   padding-left: 10px;
   padding-right: 11px;
   border-radius: 13px;
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.20);
   border-width: 1px;
-  border-color: rgba(226, 214, 255, 0.18);
+  border-color: rgba(248, 240, 255, 0.46);
 }
 
 .mood-dot {
@@ -2260,25 +2264,25 @@ export default {
 .mood-txt {
   font-size: 13px;
   font-weight: bold;
-  color: rgba(244, 238, 255, 0.92);
+  color: #ffffff;
   lines: 1;
   text-overflow: ellipsis;
 }
 
-.tm-right { font-size: 14px; font-weight: bold; color: rgba(214, 206, 250, 0.72); }
-.prop-whisper-top { font-size: 13px; font-weight: bold; color: #f4e8ff; lines: 1; text-overflow: ellipsis; }
+.tm-right { font-size: 14px; font-weight: bold; color: rgba(246, 240, 255, 0.90); }
+.prop-whisper-top { font-size: 13px; font-weight: bold; color: #ffffff; lines: 1; text-overflow: ellipsis; }
 
 .clock-free { position: absolute; left: 0px; top: 48px; width: 432px; flex-direction: column; align-items: center; }
 .clock-slots { position: absolute; left: 0px; top: 44px; width: 432px; flex-direction: column; align-items: center; }
 .clock-row { flex-direction: row; align-items: center; justify-content: center; }
 .clock-hh-lg { font-size: 58px; font-weight: bold; color: #ffffff; }
-.clock-mm-lg { font-size: 58px; font-weight: normal; color: rgba(242, 236, 255, 0.94); }
-.clock-col-lg { font-size: 50px; font-weight: bold; color: #c4b5fd; margin-left: 4px; margin-right: 4px; }
-.clock-col-lg-dim { font-size: 50px; font-weight: bold; color: rgba(196, 181, 253, 0.34); margin-left: 4px; margin-right: 4px; }
+.clock-mm-lg { font-size: 58px; font-weight: normal; color: #fdfaff; }
+.clock-col-lg { font-size: 50px; font-weight: bold; color: #f3e8ff; margin-left: 4px; margin-right: 4px; }
+.clock-col-lg-dim { font-size: 50px; font-weight: bold; color: rgba(243, 232, 255, 0.45); margin-left: 4px; margin-right: 4px; }
 .clock-hh-sm { font-size: 46px; font-weight: bold; color: #ffffff; }
-.clock-mm-sm { font-size: 46px; font-weight: normal; color: rgba(242, 236, 255, 0.94); }
-.clock-col-sm { font-size: 40px; font-weight: bold; color: #c4b5fd; margin-left: 3px; margin-right: 3px; }
-.clock-col-sm-dim { font-size: 40px; font-weight: bold; color: rgba(196, 181, 253, 0.34); margin-left: 3px; margin-right: 3px; }
+.clock-mm-sm { font-size: 46px; font-weight: normal; color: #fdfaff; }
+.clock-col-sm { font-size: 40px; font-weight: bold; color: #f3e8ff; margin-left: 3px; margin-right: 3px; }
+.clock-col-sm-dim { font-size: 40px; font-weight: bold; color: rgba(243, 232, 255, 0.45); margin-left: 3px; margin-right: 3px; }
 
 /* ==========================================
    L2: 立绘动效（严格 256x256 1:1 原生像素零缩放，切屏自动静止）
@@ -2334,34 +2338,34 @@ export default {
 .lyric-box-free { position: absolute; left: 26px; top: 382px; width: 380px; height: 60px; flex-direction: column; justify-content: center; align-items: center; }
 .lyric-box-slots { position: absolute; left: 26px; top: 344px; width: 380px; height: 62px; flex-direction: column; justify-content: center; align-items: center; }
 .lyric-cur { width: 380px; font-size: 19px; font-weight: bold; line-height: 26px; color: #ffffff; text-align: center; lines: 1; text-overflow: ellipsis; }
-.lyric-next { width: 372px; margin-top: 3px; font-size: 14px; font-weight: normal; line-height: 20px; color: rgba(226, 212, 255, 0.74); text-align: center; lines: 1; text-overflow: ellipsis; }
+.lyric-next { width: 372px; margin-top: 3px; font-size: 14px; font-weight: normal; line-height: 20px; color: rgba(246, 238, 255, 0.90); text-align: center; lines: 1; text-overflow: ellipsis; }
 
 .prop-voice { position: absolute; left: 34px; top: 278px; width: 364px; height: 122px; flex-direction: column; justify-content: center; align-items: center; }
 .prop-title { width: 364px; font-size: 23px; font-weight: bold; line-height: 32px; color: #ffffff; text-align: center; lines: 2; text-overflow: ellipsis; }
-.prop-summary { width: 352px; margin-top: 8px; font-size: 16px; line-height: 24px; color: rgba(232, 226, 255, 0.88); text-align: center; lines: 2; text-overflow: ellipsis; }
+.prop-summary { width: 352px; margin-top: 8px; font-size: 16px; line-height: 24px; color: rgba(248, 242, 255, 0.94); text-align: center; lines: 2; text-overflow: ellipsis; }
 
 .slots-bar-single { position: absolute; left: 36px; top: 414px; width: 360px; height: 46px; flex-direction: row; justify-content: center; align-items: center; }
 .slots-bar-dual { position: absolute; left: 36px; top: 414px; width: 360px; height: 46px; flex-direction: row; justify-content: space-between; align-items: center; }
-.slot-single-btn { width: 228px; height: 46px; border-radius: 23px; background-color: rgba(132, 110, 255, 0.16); border-width: 1px; border-color: rgba(214, 198, 255, 0.28); justify-content: center; align-items: center; }
-.slot-single-btn:active { background-color: rgba(167, 139, 250, 0.34); }
-.slot-dual-btn { width: 172px; height: 46px; border-radius: 23px; background-color: rgba(132, 110, 255, 0.16); border-width: 1px; border-color: rgba(214, 198, 255, 0.28); justify-content: center; align-items: center; }
-.slot-dual-btn:active { background-color: rgba(167, 139, 250, 0.34); }
-.slot-btn-txt { font-size: 18px; font-weight: bold; color: #f5f2ff; lines: 1; text-overflow: ellipsis; }
+.slot-single-btn { width: 228px; height: 46px; border-radius: 23px; background-color: rgba(238, 226, 255, 0.26); border-width: 1px; border-color: rgba(250, 244, 255, 0.52); justify-content: center; align-items: center; }
+.slot-single-btn:active { background-color: rgba(238, 226, 255, 0.44); }
+.slot-dual-btn { width: 172px; height: 46px; border-radius: 23px; background-color: rgba(238, 226, 255, 0.26); border-width: 1px; border-color: rgba(250, 244, 255, 0.52); justify-content: center; align-items: center; }
+.slot-dual-btn:active { background-color: rgba(238, 226, 255, 0.44); }
+.slot-btn-txt { font-size: 18px; font-weight: bold; color: #ffffff; lines: 1; text-overflow: ellipsis; }
 
 .reply-row { position: absolute; left: 32px; top: 410px; width: 368px; height: 54px; flex-direction: row; justify-content: space-between; align-items: center; }
-.reply-no { width: 152px; height: 54px; border-radius: 27px; background-color: rgba(132, 110, 255, 0.14); border-width: 1px; border-color: rgba(214, 198, 255, 0.24); justify-content: center; align-items: center; }
-.reply-no:active { background-color: rgba(255, 255, 255, 0.20); }
-.reply-no-txt { font-size: 18px; font-weight: bold; color: rgba(220, 214, 246, 0.88); }
+.reply-no { width: 152px; height: 54px; border-radius: 27px; background-color: rgba(236, 224, 255, 0.24); border-width: 1px; border-color: rgba(248, 240, 255, 0.48); justify-content: center; align-items: center; }
+.reply-no:active { background-color: rgba(255, 255, 255, 0.36); }
+.reply-no-txt { font-size: 18px; font-weight: bold; color: #ffffff; }
 .reply-yes-wrap { position: relative; width: 202px; height: 54px; justify-content: center; align-items: center; }
-.reply-yes-wrap:active { opacity: 0.82; }
+.reply-yes-wrap:active { opacity: 0.85; }
 .reply-yes-bg { position: absolute; left: 0px; top: 0px; width: 202px; height: 54px; }
 .reply-yes-txt { font-size: 19px; font-weight: bold; color: #ffffff; }
 
-.confirm-veil { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; background-color: #05050d; }
+.confirm-veil { position: absolute; left: 0px; top: 0px; width: 432px; height: 514px; background-color: #281a52; }
 .confirm-hero { position: absolute; left: 88px; top: 38px; width: 256px; height: 256px; }
 .confirm-voice { position: absolute; left: 34px; top: 300px; width: 364px; flex-direction: column; align-items: center; }
 .confirm-q { width: 364px; font-size: 22px; font-weight: bold; line-height: 31px; color: #ffffff; text-align: center; }
-.confirm-sub { margin-top: 8px; font-size: 15px; color: rgba(218, 210, 248, 0.80); text-align: center; }
+.confirm-sub { margin-top: 8px; font-size: 15px; color: rgba(248, 240, 255, 0.92); text-align: center; }
 
 /* ==========================================
    子屏公共头
@@ -2377,7 +2381,7 @@ export default {
   align-items: center;
 }
 
-.sub-title { font-size: 19px; font-weight: bold; color: #f8f5ff; }
+.sub-title { font-size: 19px; font-weight: bold; color: #ffffff; }
 
 .fresh-pill {
   flex-direction: row;
@@ -2386,16 +2390,16 @@ export default {
   padding-left: 10px;
   padding-right: 11px;
   border-radius: 13px;
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.22);
   border-width: 1px;
-  border-color: rgba(214, 198, 255, 0.20);
+  border-color: rgba(250, 244, 255, 0.48);
 }
 
 .fresh-dot { width: 7px; height: 7px; border-radius: 4px; margin-right: 6px; }
-.fresh-txt { font-size: 13px; font-weight: bold; color: rgba(238, 232, 255, 0.88); }
+.fresh-txt { font-size: 13px; font-weight: bold; color: #ffffff; }
 
 /* ==========================================
-   第 2 屏：啾啾想懂你（1:1 抗锯齿头像 + 气泡发问 + 是/不清楚/否）
+   第 2 屏：啾啾想懂你（1:1 抗锯齿头像 + 通透琉璃气泡发问 + 是/不清楚/否）
    ========================================== */
 .qa-hero-row {
   position: absolute;
@@ -2446,14 +2450,14 @@ export default {
 .qa-progress {
   font-size: 13px;
   font-weight: bold;
-  color: rgba(214, 206, 250, 0.80);
+  color: rgba(248, 242, 255, 0.94);
 }
 
 .qa-ctx-txt {
   width: 300px;
   margin-top: 5px;
   font-size: 13px;
-  color: rgba(216, 204, 255, 0.80);
+  color: rgba(246, 238, 255, 0.92);
   lines: 1;
   text-overflow: ellipsis;
 }
@@ -2469,9 +2473,9 @@ export default {
   padding-top: 16px;
   padding-bottom: 16px;
   border-radius: 26px;
-  background-color: rgba(139, 108, 255, 0.13);
+  background-color: rgba(216, 198, 255, 0.17);
   border-width: 1px;
-  border-color: rgba(216, 198, 255, 0.28);
+  border-color: rgba(252, 246, 255, 0.62);
   flex-direction: column;
   justify-content: center;
 }
@@ -2501,72 +2505,74 @@ export default {
   width: 118px;
   height: 80px;
   border-radius: 24px;
-  background-color: rgba(244, 114, 182, 0.13);
+  background-color: rgba(244, 88, 152, 0.46);
   border-width: 1px;
-  border-color: rgba(251, 113, 133, 0.36);
+  border-color: rgba(255, 218, 234, 0.76);
   flex-direction: column;
   justify-content: center;
   align-items: center;
 }
 
 .qa-btn-no:active {
-  background-color: rgba(244, 114, 182, 0.32);
+  background-color: rgba(244, 88, 152, 0.64);
 }
 
 .qa-title-no {
   font-size: 20px;
   font-weight: bold;
-  color: #ffe4e6;
+  color: #ffffff;
 }
 
 .qa-sub-no {
   margin-top: 4px;
   font-size: 12px;
-  color: rgba(254, 205, 211, 0.78);
+  font-weight: bold;
+  color: #fff0f5;
 }
 
 .qa-btn-unsure {
   width: 120px;
   height: 80px;
   border-radius: 24px;
-  background-color: rgba(148, 163, 184, 0.15);
+  background-color: rgba(86, 158, 248, 0.40);
   border-width: 1px;
-  border-color: rgba(203, 213, 225, 0.30);
+  border-color: rgba(224, 242, 255, 0.72);
   flex-direction: column;
   justify-content: center;
   align-items: center;
 }
 
 .qa-btn-unsure:active {
-  background-color: rgba(148, 163, 184, 0.34);
+  background-color: rgba(86, 158, 248, 0.58);
 }
 
 .qa-title-unsure {
   font-size: 19px;
   font-weight: bold;
-  color: #f1f5f9;
+  color: #ffffff;
 }
 
 .qa-sub-unsure {
   margin-top: 4px;
   font-size: 12px;
-  color: rgba(203, 213, 225, 0.78);
+  font-weight: bold;
+  color: #f0f7ff;
 }
 
 .qa-btn-yes {
   width: 122px;
   height: 80px;
   border-radius: 24px;
-  background-color: #6d4aff;
+  background-color: #8448ff;
   border-width: 1px;
-  border-color: #d8b4fe;
+  border-color: #fae8ff;
   flex-direction: column;
   justify-content: center;
   align-items: center;
 }
 
 .qa-btn-yes:active {
-  background-color: #8b5cf6;
+  background-color: #9d6bff;
 }
 
 .qa-title-yes {
@@ -2578,7 +2584,8 @@ export default {
 .qa-sub-yes {
   margin-top: 4px;
   font-size: 12px;
-  color: rgba(245, 236, 255, 0.90);
+  font-weight: bold;
+  color: #fdf4ff;
 }
 
 .qa-rest-card {
@@ -2590,9 +2597,9 @@ export default {
   padding-left: 18px;
   padding-right: 18px;
   border-radius: 26px;
-  background-color: rgba(139, 108, 255, 0.10);
+  background-color: rgba(216, 198, 255, 0.16);
   border-width: 1px;
-  border-color: rgba(214, 198, 255, 0.24);
+  border-color: rgba(252, 246, 255, 0.58);
   flex-direction: column;
   justify-content: center;
   align-items: center;
@@ -2614,13 +2621,13 @@ export default {
   margin-top: 6px;
   font-size: 14px;
   font-weight: bold;
-  color: #e9d5ff;
+  color: #fef08a;
 }
 
 .qa-rest-hint {
   margin-top: 5px;
   font-size: 13px;
-  color: rgba(206, 198, 246, 0.72);
+  color: rgba(246, 238, 255, 0.90);
 }
 
 .qa-rest-btn-wrap {
@@ -2634,7 +2641,7 @@ export default {
 }
 
 /* ==========================================
-   第 3 屏：成长记忆馆（星砂羁绊 + 进化里程碑）
+   第 3 屏：成长记忆馆（明亮琉璃卡 + 进化里程碑）
    ========================================== */
 .growth-hero-card {
   position: absolute;
@@ -2647,9 +2654,9 @@ export default {
   padding-top: 12px;
   padding-bottom: 12px;
   border-radius: 22px;
-  background-color: rgba(132, 110, 255, 0.14);
+  background-color: rgba(216, 198, 255, 0.18);
   border-width: 1px;
-  border-color: rgba(214, 198, 255, 0.28);
+  border-color: rgba(252, 246, 255, 0.60);
   flex-direction: column;
   justify-content: space-between;
 }
@@ -2662,13 +2669,13 @@ export default {
 }
 
 .bond-lv-txt { font-size: 19px; font-weight: bold; color: #ffffff; }
-.bond-pts-txt { font-size: 14px; font-weight: bold; color: #fde68a; }
+.bond-pts-txt { font-size: 14px; font-weight: bold; color: #fef08a; }
 
 .bond-bar-track {
   width: 340px;
   height: 8px;
   border-radius: 4px;
-  background-color: rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.26);
   flex-direction: row;
   align-items: center;
 }
@@ -2676,7 +2683,7 @@ export default {
 .bond-bar-fill {
   height: 8px;
   border-radius: 4px;
-  background-color: #c084fc;
+  background-color: #f5d0fe;
 }
 
 .cog-chips-row {
@@ -2686,13 +2693,13 @@ export default {
   justify-content: flex-start;
 }
 
-.cog-chip { font-size: 13px; font-weight: bold; color: #e9d5ff; }
-.cog-sep { font-size: 13px; color: rgba(214, 206, 248, 0.45); margin-left: 8px; margin-right: 8px; }
+.cog-chip { font-size: 13px; font-weight: bold; color: #ffffff; }
+.cog-sep { font-size: 13px; color: rgba(246, 238, 255, 0.65); margin-left: 8px; margin-right: 8px; }
 
 .taste-txt {
   width: 340px;
   font-size: 13px;
-  color: rgba(232, 224, 255, 0.88);
+  color: rgba(250, 246, 255, 0.94);
   lines: 1;
   text-overflow: ellipsis;
 }
@@ -2708,15 +2715,15 @@ export default {
   padding-top: 14px;
   padding-bottom: 12px;
   border-radius: 22px;
-  background-color: rgba(255, 255, 255, 0.06);
+  background-color: rgba(210, 192, 255, 0.15);
   border-width: 1px;
-  border-color: rgba(214, 198, 255, 0.22);
+  border-color: rgba(248, 242, 255, 0.54);
   flex-direction: column;
   justify-content: flex-start;
 }
 
 .milestone-card:active {
-  background-color: rgba(167, 139, 250, 0.15);
+  background-color: rgba(232, 218, 255, 0.30);
 }
 
 .ms-top {
@@ -2737,38 +2744,39 @@ export default {
   padding-left: 9px;
   padding-right: 9px;
   border-radius: 12px;
-  background-color: rgba(56, 189, 248, 0.16);
+  background-color: rgba(96, 198, 255, 0.36);
   border-width: 1px;
-  border-color: rgba(125, 211, 252, 0.36);
+  border-color: rgba(224, 242, 254, 0.68);
   justify-content: center;
   align-items: center;
   margin-right: 6px;
 }
 
-.ms-date-txt { font-size: 12px; font-weight: bold; color: #bae6fd; }
+.ms-date-txt { font-size: 12px; font-weight: bold; color: #ffffff; }
 
 .ms-tag-pill {
   height: 24px;
   padding-left: 9px;
   padding-right: 9px;
   border-radius: 12px;
-  background-color: rgba(192, 132, 252, 0.20);
+  background-color: rgba(232, 152, 255, 0.38);
   border-width: 1px;
-  border-color: rgba(216, 180, 254, 0.40);
+  border-color: rgba(250, 232, 255, 0.68);
   justify-content: center;
   align-items: center;
 }
 
-.ms-tag-txt { font-size: 12px; font-weight: bold; color: #f3e8ff; }
-.ms-idx { font-size: 13px; font-weight: bold; color: rgba(214, 206, 250, 0.80); }
+.ms-tag-txt { font-size: 12px; font-weight: bold; color: #ffffff; }
+.ms-idx { font-size: 13px; font-weight: bold; color: rgba(248, 242, 255, 0.92); }
 .ms-empty-title { font-size: 16px; font-weight: bold; color: #ffffff; margin-bottom: 6px; }
 
 .ms-lesson {
   width: 340px;
   margin-top: 10px;
   font-size: 14px;
+  font-weight: bold;
   line-height: 21px;
-  color: #f4eeff;
+  color: #ffffff;
   lines: 4;
   text-overflow: ellipsis;
 }
@@ -2784,9 +2792,9 @@ export default {
   padding-top: 9px;
   padding-bottom: 9px;
   border-radius: 18px;
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: rgba(210, 192, 255, 0.14);
   border-width: 1px;
-  border-color: rgba(214, 198, 255, 0.16);
+  border-color: rgba(246, 238, 255, 0.48);
   flex-direction: column;
   justify-content: space-between;
 }
@@ -2794,7 +2802,8 @@ export default {
 .foot-vital-txt {
   width: 344px;
   font-size: 13px;
-  color: #d1fae5;
+  font-weight: bold;
+  color: #dcfce7;
   lines: 1;
   text-overflow: ellipsis;
 }
@@ -2805,7 +2814,7 @@ export default {
   align-items: center;
 }
 
-.badge-strip-lbl { font-size: 12px; font-weight: bold; color: rgba(206, 198, 246, 0.80); margin-right: 8px; }
+.badge-strip-lbl { font-size: 12px; font-weight: bold; color: rgba(246, 240, 255, 0.92); margin-right: 8px; }
 
 .badge-chip {
   height: 22px;
@@ -2813,15 +2822,15 @@ export default {
   padding-right: 9px;
   margin-right: 6px;
   border-radius: 11px;
-  background-color: rgba(192, 132, 252, 0.20);
+  background-color: rgba(236, 168, 255, 0.36);
   border-width: 1px;
-  border-color: rgba(216, 180, 254, 0.40);
+  border-color: rgba(250, 236, 255, 0.64);
   justify-content: center;
   align-items: center;
 }
 
-.badge-chip-txt { font-size: 12px; font-weight: bold; color: #f5ecff; }
-.badge-empty-txt { font-size: 12px; color: rgba(206, 198, 246, 0.72); lines: 1; text-overflow: ellipsis; }
+.badge-chip-txt { font-size: 12px; font-weight: bold; color: #ffffff; }
+.badge-empty-txt { font-size: 12px; color: rgba(244, 236, 255, 0.85); lines: 1; text-overflow: ellipsis; }
 
 .sub-hint {
   position: absolute;
@@ -2829,15 +2838,15 @@ export default {
   top: 414px;
   width: 364px;
   font-size: 13px;
-  color: rgba(216, 208, 248, 0.78);
+  color: rgba(244, 238, 255, 0.90);
   text-align: center;
   lines: 1;
   text-overflow: ellipsis;
 }
 
-.empty-refresh-btn { width: 344px; height: 52px; border-radius: 26px; background-color: rgba(132, 110, 255, 0.18); border-width: 1px; border-color: rgba(214, 198, 255, 0.32); justify-content: center; align-items: center; }
-.empty-refresh-btn:active { background-color: rgba(167, 139, 250, 0.34); }
-.empty-refresh-txt { font-size: 17px; font-weight: bold; color: #f6f2ff; }
+.empty-refresh-btn { width: 344px; height: 52px; border-radius: 26px; background-color: rgba(240, 230, 255, 0.28); border-width: 1px; border-color: rgba(252, 246, 255, 0.58); justify-content: center; align-items: center; }
+.empty-refresh-btn:active { background-color: rgba(240, 230, 255, 0.46); }
+.empty-refresh-txt { font-size: 17px; font-weight: bold; color: #ffffff; }
 
 .deck-feedback {
   position: absolute;
@@ -2846,7 +2855,7 @@ export default {
   width: 364px;
   font-size: 14px;
   font-weight: bold;
-  color: #f4e8ff;
+  color: #ffffff;
   text-align: center;
   lines: 1;
   text-overflow: ellipsis;
