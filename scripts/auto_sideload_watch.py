@@ -148,17 +148,33 @@ def _run_adb(adb_bin: str, serial: str, args: list[str], *, timeout: int = 20) -
     if serial:
         cmd.extend(["-s", serial])
     cmd.extend(args)
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    return subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _parse_attached_devices(adb_devices_stdout: str) -> list[str]:
+    """解析 `adb devices` 或 `adb devices -l`（兼容 Tab 与空格分隔）的在线设备行。"""
+    attached: list[str] = []
+    for raw in adb_devices_stdout.splitlines()[1:]:
+        line = raw.strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device":
+            attached.append(line)
+    return attached
 
 
 def probe_sg7(adb_bin: str, serial: str) -> dict[str, Any]:
     """只读 SG-7 探针：核验 ADB 连通性、AstroBox 包/Intent 解析能力与蓝牙 Bond 状态。"""
     devs = _run_adb(adb_bin, "", ["devices", "-l"])
-    attached = [
-        ln.strip()
-        for ln in devs.stdout.splitlines()[1:]
-        if ln.strip() and "\tdevice" in ln
-    ]
+    attached = _parse_attached_devices(devs.stdout)
     report: dict[str, Any] = {
         "adb_bin": adb_bin,
         "attached_devices": attached,
@@ -243,7 +259,7 @@ def run_sideload(
 
     # Check device connectivity before mutating any app state
     devs = runner(adb_bin, "", ["devices", "-l"])
-    attached = [ln.strip() for ln in devs.stdout.splitlines()[1:] if ln.strip() and "\tdevice" in ln]
+    attached = _parse_attached_devices(devs.stdout)
     if not attached:
         raise SideloadGateError("No ADB device connected; connect Xiaomi 14 via USB or wireless ADB first.")
     chosen = serial or attached[0].split()[0]

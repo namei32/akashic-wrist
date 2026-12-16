@@ -557,7 +557,12 @@ class WristGatewayAsyncTests(unittest.TestCase):
             def _fake_adb(_bin: str, _serial: str, args: list[str], *, timeout: int = 20) -> subprocess.CompletedProcess[str]:
                 calls.append(args)
                 if args == ["devices", "-l"]:
-                    return subprocess.CompletedProcess(args, 0, stdout="List of devices attached\nFAKE123\tdevice\n", stderr="")
+                    return subprocess.CompletedProcess(
+                        args,
+                        0,
+                        stdout="List of devices attached\n192.168.31.110:32801   device product:houji model:23127PN0CC\n",
+                        stderr="",
+                    )
                 if args and args[0] == "shell" and "start" in args:
                     raise RuntimeError("simulated_launch_crash")
                 return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
