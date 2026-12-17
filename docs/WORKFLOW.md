@@ -32,7 +32,7 @@
 
 ## 2. 仓库与插件基线分工
 
-- **手腕主仓库**：`/home/namei/akashic-wrist` —— 承载单一文档真源 `docs/`、Vela 拍板与赛博共生体快应用 `watch-app/`（`v0.16.0`）、宿主边缘网关与 `ntfy` 脚本 `scripts/`、自动化回归与模拟器回放套件 `tests/`（含 `tests/wrist_v070/` 与 `tests/test_wrist_gateway_async.py`）及探针 `spikes/`；一期自定义 Lua 表盘工程已随 [0005](decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 退役归档。
+- **手腕主仓库**：`/home/namei/akashic-wrist`（开发工作树 `/Users/namei/idea/akashic-wrist`）—— 承载单一文档真源 `docs/`、Vela 拍板与赛博共生体快应用 `watch-app/`（`v0.19.2`）、宿主边缘网关与自动化 CI/侧载编排脚本 `scripts/`（含 `auto_ci_watch.sh` 与 `auto_sideload_watch.py`）、自动化回归与模拟器回放套件 `tests/`（含 `tests/wrist_v070/` 与 `tests/test_wrist_gateway_async.py`）及探针 `spikes/`；一期自定义 Lua 表盘工程已随 [0005](decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 退役归档。
 - **服务端插件真实演进基线（重要）**：正式实例当前热装运行 `/home/namei/.akashic/workspace/plugin-src/wrist`（`v0.7.0`，commit `13984c2`）与 `/home/namei/.akashic/workspace/plugin-src/mi_health`（`v0.2.0`，commit `5dc4298`），宿主用户态守护进程 `akashic-wrist-bridge.service` 直接运行本仓 `scripts/wrist_uds_bridge.py`。后续演进 `wrist` / `mi_health` 时，必须以线上 `plugin-src` 最新提交为唯一起点，**严禁**以历史旧工作树覆盖。
 - **手机端 `akashic-android-shell`**：按 [0005](decisions/0005-minimal-decision-pad-and-autonomous-learning.md) 保持零代码改动，不自动清理手机通知栏，通过既有的 `phone-use` 规则与 UID 2000 后台 `VirtualDisplay` 协作。
 - **提交规范**：遵循中文提交说明，标题格式为 `类型（范围）：具体动作`（如 `文档（规格）：确立一屏通用拍板器与时间线自学习架构`、`新增（watch-app）：瘦身为一屏通用拍板器 v0.5.0`）；正文按需交代实测验证操作与结果。
@@ -45,7 +45,7 @@
 2. **双通道内网访问**：
    - `:2237`（快应用 `/pad`、`/decide` 透传 + `/world`、`/mind`、`/qa/answer`、`/sentinel` 宿主边缘非阻塞网关）：手表经手机蓝牙 TUN 联网时，禁止使用 `*.ts.net` 域名（公网 DNS 返回 `NXDOMAIN`），统一使用 Tailnet IPv4（如 `http://100.98.48.39:2237`）+ `tailscale serve --tcp=2237`（`tailnet only`）。
    - `:2238`（原生通知唤醒）：WSL `ntfy`（`127.0.0.1:12238` + `runtime/ntfy.sock` `0600`）+ 手机 `ntfy` 客户端切至 **WebSockets** 模式 + 小米运动健康单 App 白名单（仅勾 `io.heckel.ntfy`）。
-3. **侧载后立即释放蓝牙通道**：先在本地 `Vela_Miwear5` 模拟器完成视觉与二态定稿，再一次性经 AstroBox 侧载 `.rpk`；装完必须彻底停止 AstroBox 后台进程并确认手机「小米运动健康」恢复蓝牙连接，手表联网与体征同步才会恢复正常（切忌高频反复抢占导致掉配对 Bond）。
+3. **侧载防前台热覆盖与蓝牙立即释放**：先通过 `scripts/auto_ci_watch.sh` 在本地 `Vela_Miwear5` 模拟器完成视觉与状态机验收，再经 `scripts/auto_sideload_watch.py`（自动执行跨 WSL2 局域网 mDNS `_adb-tls-connect._tcp.local` 端口寻址与 `--require-watch-idle-sec 35` 前台活跃拦截，严禁手表快应用在前台运行时热覆盖 `.rpk` 防 Vela 复位）一次性侧载；脚本在 `finally` 中自动停止 AstroBox、恢复 `com.mi.health` 并核验 `[ACL BR/EDR:Y]` 蓝牙回连（切忌高频反复抢占导致掉配对 Bond）。
 4. **凭据与安全红线（`SEC-002` / `SEC-003`）**：任何包含 `wrist_token`、`local_secret.js`、签名证书、`ntfy_config.json` 或 `mi_health_cred.json` 的文件不得离开 `.gitignore` 覆盖范围或 `0600` 私有目录；严禁对正式容器 `akashic-core` 执行重启或停止。
 
 ## 4. 验证与文档回填

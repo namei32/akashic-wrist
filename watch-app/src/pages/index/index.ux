@@ -366,7 +366,7 @@ import vibrator from '@system.vibrator'
 import { API_BASE, WRIST_TOKEN } from '../../common/local_secret'
 
 const WEEK_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-const WRIST_VER = '0.19.1'
+const WRIST_VER = '0.19.2'
 const AWAKE_NORMAL_MS = 120000
 const AWAKE_MUSIC_MS = 300000
 const CACHE_KEY = 'akashic_pad_cache_v1'
@@ -565,6 +565,7 @@ export default {
     exprText: '',
     exprMood: '',
     exprExpiresTs: 0,
+    padCompanionLine: '',
     activeVoice: '',
     hasProposal: false,
     proposal: null,
@@ -1412,15 +1413,15 @@ export default {
       voice = this.exprText
     } else if (this.ambientHoldUntilTs > nowSec && MOOD_META[this.ambientMood]) {
       mood = this.ambientMood
-      voice = this.activityWhisper
+      voice = this.activityWhisper || this.padCompanionLine
     } else if (this.activityMood !== '') {
       mood = this.normalizeMood(this.activityMood, 'calm')
-      voice = this.activityWhisper
+      voice = this.activityWhisper || this.padCompanionLine
     } else {
       mood = this.resolveNaturalAmbientMood()
       this.ambientMood = mood
       this.ambientHoldUntilTs = 0
-      voice = this.activityWhisper
+      voice = this.activityWhisper || this.padCompanionLine
     }
 
     if (this.toastMsg !== '') {
@@ -1468,11 +1469,17 @@ export default {
     const nm = this.pad2(d.getMinutes())
     const nd = this.pad2(d.getMonth() + 1) + '/' + this.pad2(d.getDate())
     const nw = WEEK_NAMES[d.getDay()]
+    let needVisual = false
     if (this.hourStr !== nh) this.hourStr = nh
     if (this.minStr !== nm) this.minStr = nm
-    if (this.dateStr !== nd) this.dateStr = nd
+    if (this.dateStr !== nd) {
+      this.dateStr = nd
+      if (this.padCompanionLine !== '') {
+        this.padCompanionLine = ''
+        needVisual = true
+      }
+    }
     if (this.weekdayStr !== nw) this.weekdayStr = nw
-    let needVisual = false
     if (this.hasProposal && this.proposal) {
       const exp = Number(this.proposal.expires_ts || 0)
       if (exp > 0 && exp <= nowSec) {
@@ -1584,14 +1591,17 @@ export default {
       this.exprText = typeof e.text === 'string' ? e.text.trim() : ''
       this.exprMood = typeof e.mood === 'string' && e.mood.trim() ? this.normalizeMood(e.mood, 'calm') : ''
       this.exprExpiresTs = Number(e.expires_ts || 0)
+      this.padCompanionLine = ''
     } else {
       this.clearExpressionLocal()
+      let fallbackLine = ''
       if (typeof data.companion_line === 'string') {
         const line = data.companion_line.trim()
         if (line && line !== '在陪着你呀') {
-          this.exprText = line
+          fallbackLine = line
         }
       }
+      this.padCompanionLine = fallbackLine
     }
 
     const slots = Array.isArray(data.quick_slots) ? data.quick_slots.slice(0, 2) : []

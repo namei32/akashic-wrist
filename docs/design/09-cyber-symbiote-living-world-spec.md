@@ -1,7 +1,7 @@
 # 09 · 赛博共生体：现实生活同频 × 值班认知成长规格说明书（Project Symbiote v2.0）
 
-- **文档状态**：`已实现 v0.16.0 / 待真机一次性覆盖侧载与日常佩戴转正`（对应决策 [0006](../decisions/0006-cyber-symbiote-four-screen-living-world.md) 与 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md)；`v0.16.0` 按维护者评审收敛为 3 屏闭环并将第 2 屏定为「啾啾想懂你 · 是/不清楚/不是」动态问答，已通过 `Vela_Miwear5` 无头模拟器 3 屏 5 态实拍与 `92/92` 回归验收）
-- **实装版本演进**：`v0.11`～`v0.14`（实时生活同频、双源 LRC 实时滚歌词、星砂养成、真机在线）→ `v0.15.0`（补齐 `hero_study` / `hero_cold` 原版立绘与 `symbiote-diary.json` 优先读取）→ `v0.16.0`（精简为 3 屏闭环，上线第 2 屏「啾啾想懂你」问答印证与 `WATCH.md` 夜间吸收续题飞轮）
+- **文档状态**：`已实现并真机运行 v0.19.2`（对应决策 [0006](../decisions/0006-cyber-symbiote-four-screen-living-world.md) 与 [0005](../decisions/0005-minimal-decision-pad-and-autonomous-learning.md)；已完成真机无线侧载、1:1 零缩放 60fps 快路径重构、第 3 屏「懂你也在替你盯」真实 `watch` 数据打通、NuttX 加速度计回调安全收口与第 1 屏过期 `companion_line` 自动净化）
+- **实装版本演进**：`v0.11`～`v0.15`（实时生活同频、双源 LRC 实时滚歌词、星砂养成、11 套立绘）→ `v0.16.0`（收敛 3 屏闭环与第 2 屏「啾啾想懂你」问答印证）→ `v0.17.1`～`v0.18.0`（热调参遥测、SG-7 无线刷表、全量 1:1 零缩放与 2/3 屏纯实色 60fps 快路径）→ `v0.19.0`～`v0.19.2`（第 3 屏升级为「懂你也在替你盯」、跨 WSL2 mDNS 无线 ADB 寻址、默认停用加速度计防 NuttX 复位、主屏过期轻语与推广假星砂净化）
 - **适用硬件**：REDMI Watch 6（Xiaomi Vela OS，`432 × 514 px`，`R = 66` 圆角，无麦克风，**彻底移除手表扬声器外放**）
 - **关联条款**：OBJ-001～OBJ-004、LRN-001～LRN-003、VIS-001～VIS-004、INT-001～INT-003、HLT-001～HLT-002、LNK-001～LNK-003、SEC-001～SEC-003、TST-001～TST-003
 
@@ -175,25 +175,21 @@
    - 点击经 `POST /qa/answer` 按 `question_id` 幂等追加至 `watch/wrist-answers.jsonl`（不实时拉起后台大模型，零额外额度开销）；
    - 每晚既有的复盘与 `dream` 统一吸收：`yes` / `no` 转化为本人印证事实更新 `MEMORY.md`、`user-current.md` 或 `WATCH.md` 并同步 `symbiote-diary.json`；`unsure` 标记为“看情况/非固定规律”防过度归纳死规矩。
 
-### 4.3 第 3 屏：她眼中的你（Growing Memory — “看见她如何一步步了解你”）
+### 4.3 第 3 屏：她眼中的你 · 方案 1「懂你也在替你盯」（`schema_version: 3`）
 
-数据只读聚合自 `watch/journal/`、`watch/places.md`、`watch/WATCH.md`、`watch/cases.md`、`watch/sources/phone-taste.jsonl`、`watch/wrist-answers.jsonl`、`wrist_world_state.json` 及可选 `watch/symbiote-diary.json`：
+采用零背景位图 + 100% 纯实色暮光三段式卡片（`#241c58` 底色 + `#3b2e7e` / `#342970` / `#2c2262` 宝石卡片），只读聚合自 `watch/log/`、`watch/wrist-answers.jsonl`、`memory/topics/user-current.md`、`watch/WATCH.md`、`watch/trail.md` 及可选 `watch/symbiote-diary.json`：
 
-1. **顶部成长头**：`她眼中的你` + `相识第 N 天`。
-2. **羁绊与认知概览卡**：`Lv.X 称号` + 星砂进度条 + `默契条数 · 判例个数 · 已懂 N 题` + 一句话品味记忆（`记得你：创客空间/宿舍 · 爱听孙燕姿 · AI与游戏`）。
-3. **「进化里程碑卡」（可点翻页，`1 / 5`）**：优先只读 `watch/symbiote-diary.json` 夜间第一人称手账（昨晚你在第 2 屏印证的新细节次日直接浮现于此！），文件缺失或异常时无缝回退 `watch/cases.md` 确定性快路径。
-4. **底部体征与微徽章条**：展示最近心率/步数/睡眠摘要与已解锁徽章。
+1. **顶部头栏**：`她眼中的你` + 右侧状态胶囊 `{{status_pill}}`（如 `05:06 已整理记忆`，点击触发全局刷新）。
+2. **顶部认知画像主卡（可点翻页，`1 / 5`）**：按优先级组装 `symbiote-diary.json` 夜间润色手账、`watch/log` 当日新增 `记忆改动：+`（`[今日新记]`，过滤 `MEMORY.md` 压缩重排旧行并脱敏邮箱/手机号）、`wrist-answers.jsonl`（`[腕上印证]`，第 2 屏作答后乐观即时插入）与 `user-current.md` Dream 画像切片（`[作息节律]` / `[近期主线]` / `[相处分寸]`）。
+3. **中部「正替你盯着」卡（可点轮换双行嘱托）**：解析 `watch/WATCH.md` `## 叫醒我` 与 `## 留意` 统计（如 `7 项嘱托 · 24 条分寸 >`），双行展示当前在盯事项与来源胶囊（如 `25 家已投岗位 · 等 HR 真人回复 [BOSS]`、`明晚雨雪或降温 · 睡前提醒 [天气]`）。
+4. **底部守夜与后台足迹条（可点轮换近 3 条足迹）**：第一行汇总当日巡守轮数与挡噪率（如 `今日巡守 37 轮 · 挡掉 88% 噪音`），第二行提炼 `watch/trail.md` 最近高价值后台行动（如 `后台足迹：10:09 趁手机在线补投传音控股已送达`）。
 
 ---
 
-## 5. 体感交互算法（`@system.sensor` 久坐起雾 × 甩腕唤醒）
+## 5. 久坐擦雾交互与 Vela NuttX 传感器安全边界
 
-- **零息屏耗电纪律**：`manifest.json` 新增 `system.sensor`、移除 `system.audio`；仅在 `onShow` 前台 + `pageIdx === 0` + 非拍板态 + 处于起雾/互动窗时订阅 `sensor.subscribeAccelerometer({ interval: 'ui' })`，单次监听硬上限 **45 秒自动退订**；`onHide()` / `onDestroy()` / 切屏 / 进入拍板态立即 `unsubscribeAccelerometer()`。
-- **单位无关自适应高通检测**：
-  - 合加速度模长 $a_t = \sqrt{x^2 + y^2 + z^2}$，EMA 重力基线 $\bar{a}_t = 0.85\,\bar{a}_{t-1} + 0.15\,a_t$（兼容 `m/s²` 与 `g`）；
-  - 高通突变 $\Delta_t = |a_t - \bar{a}_t|$，阈值 $\tau = \max(0.65\,\bar{a}_t,\; 0.65)$（经 `SG-4` 真机标定微调）；
-  - `1200 ms` 内捕获 **2 次** $\Delta_t \ge \tau$（峰间消抖 `>= 180 ms`，触发后冷却 `3500 ms`）→ 雾气 900ms 消散 + 满屏烟花 + 双短震 + `POST /world/wake`（清雾 45 分钟，满 30 分钟冷却奖 `+10✦`）；
-- **静音兜底**：传感器不可用或开会不便抬腕甩动时，起雾态下 3 秒内连点角色 3 次同样擦雾回血（`method: "rub_tap"`）。
+- **生产默认触屏轻点两下擦雾（零传感器功耗、零内核重入风险）**：2026-12-16 真机实测发现 Vela OS（基于无 MMU 进程隔离的 NuttX RTOS）在 `sensor.subscribeAccelerometer` 原生 C `uORB` 回调栈内同步调用 `unsubscribeAccelerometer()` 会触发悬空指针硬件复位；因此 `v0.19.1+` 默认关闭加速度计订阅（`tuneAccelEnabled: false`），起雾期间自动互斥卸载天气粒子叠层（节省 `888 KB` RGBA 显存），在主屏 3.5 秒内**轻点两下啾啾**即平滑清雾 45 分钟并错峰 `140ms` 上报 `POST /world/wake`（满 30 分钟冷却奖 `+10★`）。
+- **可选诊断探针异步解耦**：仅当通过 `wrist_diag_service.py` 显式下发 `accel_enabled: true` 或 `diag_sensor: true` 时才启用 `interval: 'normal'` 采样（强峰冻结基线 EMA + 15~20s 硬超时退订），且回调命中后仅置位 `shakeDisarmed = true`，强制经 `setTimeout(..., 50)` 脱离原生 C 回调栈后再执行退订。
 
 ---
 

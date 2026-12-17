@@ -24,9 +24,11 @@ from wrist_brief_service import (  # noqa: E402
     DEFAULT_TTS_BIN,
     DEFAULT_TTS_CACHE_DIR,
     DEFAULT_WATCH_DIR,
+    _load_json_readonly,
     build_brief_payload,
     build_sentinel_payload,
     handle_brief_action,
+    now_cst,
     record_sentinel_review,
     synthesize_brief_mp3,
     verify_bearer_token,
@@ -84,6 +86,63 @@ def _build_http_response(status: int, reason: str, content_type: str, body: byte
 def _json_response(status: int, reason: str, payload: dict[str, object]) -> bytes:
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return _build_http_response(status, reason, "application/json; charset=utf-8", body)
+
+
+DEFAULT_COMPANION_LINE = "在陪着你呀"
+
+
+def _is_stale_meal_or_delivery_line(line: str, hour_cst: int) -> bool:
+    """检测明显过时的餐点或一次性送达播报（在无活跃 expression / proposal 时不应跨时段滞留主屏）。"""
+    if any(k in line for k in ("到啦", "已送达", "下楼取", "取餐", "取件")):
+        return True
+    if "早饭" in line or "早餐" in line or "早安" in line:
+        return not (5 <= hour_cst < 11)
+    if "午饭" in line or "午餐" in line:
+        return not (10 <= hour_cst < 15)
+    if "晚饭" in line or "晚餐" in line:
+        return not (16 <= hour_cst < 22)
+    if "夜宵" in line:
+        return not (hour_cst >= 21 or hour_cst < 4)
+    return False
+
+
+def sanitize_pad_payload(
+    pad_obj: dict[str, object],
+    pad_state_path: Path,
+    *,
+    now_dt: object = None,
+) -> dict[str, object]:
+    """只读净化 GET /pad 中因 wrist_express 过期后未回收而跨天滞留的 companion_line（零侵入 akashic-core）。"""
+    if pad_obj.get("expression") is not None:
+        return pad_obj
+    comp = str(pad_obj.get("companion_line") or "").strip()
+    if not comp or comp == DEFAULT_COMPANION_LINE:
+        return pad_obj
+
+    cur = now_dt if hasattr(now_dt, "hour") else now_cst()
+    now_ts = int(cur.timestamp())  # type: ignore[union-attr]
+    hour_cst = int(cur.hour)  # type: ignore[union-attr]
+
+    stale = _is_stale_meal_or_delivery_line(comp, hour_cst)
+    if not stale:
+        raw_state = _load_json_readonly(pad_state_path)
+        raw_expr = raw_state.get("expression")
+        if isinstance(raw_expr, dict):
+            exp_ts = float(raw_expr.get("expires_ts") or 0)
+            created_ts = float(raw_expr.get("created_ts") or 0)
+            raw_txt = str(raw_expr.get("text") or "").strip()
+            comp_stem = comp.rstrip("…. ~～。")
+            if (0 < exp_ts <= now_ts) and (
+                (comp_stem and raw_txt.startswith(comp_stem))
+                or (created_ts > 0 and (now_ts - created_ts) > 5400)
+            ):
+                stale = True
+
+    if stale:
+        out = dict(pad_obj)
+        out["companion_line"] = DEFAULT_COMPANION_LINE
+        return out
+    return pad_obj
 
 
 async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -457,9 +516,35 @@ async def handle_client(
         else:
             uds_writer.write(bytes(initial_buf))
         await uds_writer.drain()
-        t1 = asyncio.create_task(_pipe(client_reader, uds_writer))
-        t2 = asyncio.create_task(_pipe(uds_reader, client_writer))
-        await asyncio.gather(t1, t2)
+        if method == "GET" and route_path == "/pad":
+            try:
+                if uds_writer.can_write_eof():
+                    uds_writer.write_eof()
+            except Exception:
+                pass
+            raw_uds_resp = await asyncio.wait_for(uds_reader.read(65536), timeout=4.0)
+            sep_idx = raw_uds_resp.find(b"\r\n\r\n")
+            out_resp = raw_uds_resp
+            if sep_idx > 0:
+                head_part = raw_uds_resp[:sep_idx].decode("latin-1", errors="replace")
+                body_part = raw_uds_resp[sep_idx + 4 :]
+                first_line = head_part.split("\r\n", 1)[0]
+                if " 200 " in first_line and "transfer-encoding" not in head_part.lower():
+                    try:
+                        pad_obj = json.loads(body_part.decode("utf-8"))
+                        if isinstance(pad_obj, dict):
+                            cleaned = await asyncio.to_thread(sanitize_pad_payload, pad_obj, pad_state_path)
+                            if cleaned is not pad_obj:
+                                new_body = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                                out_resp = _build_http_response(200, "OK", "application/json; charset=utf-8", new_body)
+                    except Exception:
+                        pass
+            client_writer.write(out_resp)
+            await client_writer.drain()
+        else:
+            t1 = asyncio.create_task(_pipe(client_reader, uds_writer))
+            t2 = asyncio.create_task(_pipe(uds_reader, client_writer))
+            await asyncio.gather(t1, t2)
     finally:
         for w in (uds_writer, client_writer):
             try:

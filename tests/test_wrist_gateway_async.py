@@ -893,6 +893,113 @@ class WristGatewayAsyncTests(unittest.TestCase):
             self.assertEqual(saved["last_adb_endpoint"], "192.168.31.110:35443")
             self.assertEqual(saved["paired_adb_serial"], "24ef9365")
 
+    def test_pad_stale_companion_sanitization_and_job_spam_orb_filtering(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="wrist_fresh_", dir="/tmp") as td:
+            root = Path(td)
+            fx = self._setup_fixture(root)
+            now = datetime(2026, 12, 17, 12, 58, 0, tzinfo=CST)
+            now_ts = int(now.timestamp())
+            today_str = now.strftime("%Y-%m-%d")
+
+            # 1. Simulate yesterday's expired wrist_express ("晚饭到啦：酸菜肉丝鸡蛋烫饭…") lingering in pad_state
+            fx["pad_state_path"].write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "companion_line": "晚饭到啦：酸菜肉丝鸡蛋烫饭…",
+                        "expression": {
+                            "text": "晚饭到啦：酸菜肉丝鸡蛋烫饭，下楼取餐～",
+                            "mood": "happy",
+                            "created_ts": now_ts - 63000,
+                            "expires_ts": now_ts - 57600,
+                        },
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            cleaned = wrist_uds_bridge.sanitize_pad_payload(
+                {
+                    "schema_version": 2,
+                    "server_ts": now_ts,
+                    "companion_line": "晚饭到啦：酸菜肉丝鸡蛋烫饭…",
+                    "expression": None,
+                    "proposal": None,
+                    "quick_slots": [],
+                },
+                fx["pad_state_path"],
+                now_dt=now,
+            )
+            self.assertEqual(cleaned["companion_line"], "在陪着你呀")
+
+            # Active unexpired expression must NEVER be overwritten
+            active_pad = wrist_uds_bridge.sanitize_pad_payload(
+                {
+                    "schema_version": 2,
+                    "server_ts": now_ts,
+                    "companion_line": "午饭外卖到啦…",
+                    "expression": {"text": "午饭外卖到啦，趁热吃～", "mood": "happy", "expires_ts": now_ts + 1800},
+                    "proposal": None,
+                    "quick_slots": [],
+                },
+                fx["pad_state_path"],
+                now_dt=now,
+            )
+            self.assertEqual(active_pad["companion_line"], "午饭外卖到啦…")
+
+            # 2. Verify live sky word ("实时 阴 1.2°C" vs title "今日有雾") + job spam / log-silenced orb filtering
+            events = [
+                {
+                    "id": "e5523",
+                    "source": "phone.job",
+                    "at": "2026-12-17T11:14:04+08:00",
+                    "title": "实习僧 · 为你量身选择了20个超适合的职位",
+                    "text": "大厂、高薪、高反馈率的职位一网打尽！",
+                },
+                {
+                    "id": "e5524",
+                    "source": "phone.job",
+                    "at": "2026-12-17T11:20:00+08:00",
+                    "title": "BOSS直聘 · 收到某平台活动推送",
+                    "text": "平台一般推广文案",
+                },
+                {
+                    "id": "e5525",
+                    "source": "phone.job",
+                    "at": "2026-12-17T11:30:00+08:00",
+                    "title": "BOSS直聘 · 周经理回复了你",
+                    "text": "同学你好，请问下午方便约个技术一面吗？",
+                },
+                {
+                    "id": "e5527",
+                    "source": "ambient-today",
+                    "at": "2026-12-17T12:38:09+08:00",
+                    "title": "合肥今日有雾 -4°C～3°C（气温平稳）｜周四午间",
+                    "text": "实时 阴 1.2°C；今日降水概率 0%；明日小雪 0°C～3°C。",
+                },
+            ]
+            (fx["watch_dir"] / "events" / f"{today_str}.jsonl").write_text(
+                "\n".join(json.dumps(e, ensure_ascii=False) for e in events) + "\n",
+                encoding="utf-8",
+            )
+            (fx["watch_dir"] / "log" / f"{today_str}.md").write_text(
+                "- 11:21 #e5524 [phone.job] BOSS直聘 · 收到某平台活动推送 → log｜推广噪音（deepseek-flash）\n"
+                "- 11:31 #e5525 [phone.job] BOSS直聘 · 周经理回复了你 → wake｜HR 真人约面（deepseek-flash）\n",
+                encoding="utf-8",
+            )
+            world = wrist_world_engine.build_world_payload(
+                watch_dir=fx["watch_dir"],
+                mi_health_db=fx["mi_health_db"],
+                world_state_path=fx["world_state_path"],
+                now=now,
+            )
+            self.assertIn("阴 1°C", world["environment"]["badge"])
+            self.assertIn("阴冷", world["activity"]["whisper"])
+            orb_ids = [o["id"] for o in world["orbs"]]
+            self.assertNotIn("e5523", orb_ids)
+            self.assertNotIn("e5524", orb_ids)
+            self.assertIn("e5525", orb_ids)
+
 
 if __name__ == "__main__":
     unittest.main()

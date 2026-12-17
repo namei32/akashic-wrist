@@ -1,8 +1,8 @@
 {
   "package": "com.akashic.wrist",
   "name": "啾啾拍板",
-  "versionName": "0.19.1",
-  "versionCode": 24,
+  "versionName": "0.19.2",
+  "versionCode": 25,
   "minPlatformVersion": 1000,
   "icon": "/common/icon.png",
   "deviceTypeList": [

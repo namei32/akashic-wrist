@@ -305,10 +305,12 @@ def _parse_environment(events: list[dict[str, Any]], place: str, cur: datetime) 
         merged = f"{title} {text}"
 
         # Extract live temperature preferentially from "实时 XX 1.0°C"
+        has_live_word = False
         m_live = re.search(r"实时\s*([^\d\-°C\s；;，,]{1,6})?\s*(-?\d+(?:\.\d+)?)°C", text)
         if m_live:
             if m_live.group(1):
                 weather_word = m_live.group(1).strip()
+                has_live_word = True
             try:
                 temp_c = float(m_live.group(2))
             except ValueError:
@@ -329,24 +331,27 @@ def _parse_environment(events: list[dict[str, Any]], place: str, cur: datetime) 
                 pass
 
         # Determine weather_fx from live/today text (exclude "明日..." forecast tail)
-        today_head = f"{title} {text.split('明日', 1)[0]}"
-        if any(k in today_head for k in ("暴雪", "大雪", "中雪", "小雪", "雨夹雪", "雪")):
+        live_clause = text.split("；", 1)[0].split(";", 1)[0]
+        fx_source = live_clause if has_live_word else f"{title} {text.split('明日', 1)[0]}"
+        if any(k in fx_source for k in ("暴雪", "大雪", "中雪", "小雪", "雨夹雪", "雪")):
             weather_fx = "snow"
-            if weather_word in ("星夜", "晴朗"):
+            if not has_live_word and weather_word in ("星夜", "晴朗"):
                 weather_word = "小雪"
-        elif any(k in today_head for k in ("雷阵雨", "暴雨", "大雨", "中雨", "小雨", "阵雨", "雨")) and "无雨" not in today_head:
+        elif any(k in fx_source for k in ("雷阵雨", "暴雨", "大雨", "中雨", "小雨", "阵雨", "雨")) and "无雨" not in fx_source:
             weather_fx = "rain"
-            if weather_word in ("星夜", "晴朗"):
+            if not has_live_word and weather_word in ("星夜", "晴朗"):
                 weather_word = "小雨"
-        elif any(k in today_head for k in ("雾", "霾")):
+        elif any(k in fx_source for k in ("雾", "霾")):
             weather_fx = "cloudy"
-            weather_word = "微雾"
-        elif "晴" in today_head and day_phase in ("dawn", "day", "dusk"):
+            if not has_live_word:
+                weather_word = "微雾"
+        elif "晴" in fx_source and day_phase in ("dawn", "day", "dusk"):
             weather_fx = "sun"
-            weather_word = "晴"
-        elif any(k in today_head for k in ("阴", "多云")):
+            if not has_live_word:
+                weather_word = "晴"
+        elif any(k in fx_source for k in ("阴", "多云")):
             weather_fx = "stars" if day_phase == "night" else "cloudy"
-            if weather_word in ("星夜", "晴朗"):
+            if not has_live_word and weather_word in ("星夜", "晴朗"):
                 weather_word = "多云"
 
         short_title = title.split("｜", 1)[0].split("|", 1)[0].strip()
@@ -749,6 +754,7 @@ def _build_live_activity(
     wword = env.get("weather_word") or ""
     if wfx == "snow" or (temp_c is not None and temp_c <= 4.0):
         t_txt = f"{int(round(temp_c))}°C" if temp_c is not None else "好冷"
+        w_desc = "阴冷" if wword == "阴" else ("虽晴也" if wword == "晴" else (wword or "降温"))
         return (
             {
                 "mode": "ambient_life",
@@ -758,7 +764,7 @@ def _build_live_activity(
                 "badge": env["badge"],
                 "title": wword or "雪天",
                 "subtitle": env["place"] or "合肥",
-                "whisper": f"外面{wword or '降温'}才 {t_txt}，手别冻僵啦~",
+                "whisper": f"外面{w_desc}才 {t_txt}，手别冻僵啦~",
                 "since_hm": "",
             },
             0,
@@ -856,7 +862,28 @@ def _classify_event_as_orb(item: dict[str, Any]) -> dict[str, Any] | None:
         }
 
     if src == "phone.job":
-        if any(spam in merged for spam in ("推荐", "看过你", "热招", "新职位", "活跃")):
+        if any(
+            spam in merged
+            for spam in (
+                "推荐",
+                "看过你",
+                "谁看了",
+                "热招",
+                "新职位",
+                "活跃",
+                "量身",
+                "一网打尽",
+                "超适合",
+                "精选",
+                "为您",
+                "速递",
+                "急聘",
+                "双选会",
+                "礼包",
+                "曝光",
+                "周报",
+            )
+        ):
             return None
         return {
             "id": eid[:24],
@@ -893,15 +920,39 @@ def _classify_event_as_orb(item: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+_LOG_SILENCED_ID_RE = re.compile(r"^-\s+\d{2}:\d{2}\s+#([a-zA-Z0-9_-]+)\s+\[[^\]]+\].*→\s*log\b")
+
+
+def _read_silenced_event_ids(watch_dir: Path, cur: datetime) -> set[str]:
+    """只读读取今日与昨日 watch/log 中已被值班判为 `→ log`（噪音）的事件 ID，防止营销推送冒充机遇星砂。"""
+    silenced: set[str] = set()
+    log_dir = watch_dir / "log"
+    for offset in (0, 1):
+        day_str = (cur - timedelta(days=offset)).strftime("%Y-%m-%d")
+        p = log_dir / f"{day_str}.md"
+        if not p.is_file():
+            continue
+        try:
+            for raw in p.read_text(encoding="utf-8", errors="replace").splitlines():
+                m = _LOG_SILENCED_ID_RE.match(raw.strip())
+                if m:
+                    silenced.add(m.group(1))
+        except OSError:
+            continue
+    return silenced
+
+
 def _extract_orbs(
     events: list[dict[str, Any]],
     state: dict[str, Any],
     cur: datetime,
     *,
+    silenced_ids: set[str] | None = None,
     max_orbs: int = 3,
 ) -> list[dict[str, Any]]:
     now_ts = int(cur.timestamp())
     collected = state.get("collected_event_ids") or {}
+    muted = silenced_ids or set()
     per_source_count: dict[str, int] = {}
     orbs: list[dict[str, Any]] = []
 
@@ -916,6 +967,8 @@ def _extract_orbs(
             continue
         orb = _classify_event_as_orb(item)
         if not orb:
+            continue
+        if orb["kind"] in ("spark", "lore") and eid in muted:
             continue
         skey = orb["source_key"]
         cap = 1 if skey == "lore_news" else 3
@@ -1037,7 +1090,8 @@ def build_world_payload(
             activity["mood"] = legacy_map[cur_mood]
             if cur_mood == "cold":
                 activity["motion"] = "soft"
-    orbs = _extract_orbs(events, state, cur, max_orbs=3)
+    silenced_ids = _read_silenced_event_ids(watch_dir, cur)
+    orbs = _extract_orbs(events, state, cur, silenced_ids=silenced_ids, max_orbs=3)
 
     prev_badges = set(state.get("unlocked_badges") or [])
     if _maybe_unlock_passive_badges(state, env, activity, cur):
